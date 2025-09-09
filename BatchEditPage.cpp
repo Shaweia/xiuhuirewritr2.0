@@ -1,0 +1,391 @@
+#include "BatchEditPage.h"
+#include "SettingsPage.h"
+#include "runpython.h"
+#include "Logger.h"
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QFileDialog>
+#include <QHeaderView>
+#include <QMessageBox>
+#include <QDir>
+#include <QCoreApplication>
+#include <QFile>
+#include <xlsxdocument.h>
+
+BatchEditPage::BatchEditPage(QWidget *parent)
+    : QWidget(parent)
+{
+    QVBoxLayout *mainLayout = new QVBoxLayout(this);
+
+    QWidget *topBar = setupTopBar();
+    setupTable();
+
+    mainLayout->addWidget(topBar);
+    mainLayout->addWidget(table);
+    setLayout(mainLayout);
+
+    btnPause->setEnabled(false);
+    btnStart->setEnabled(true);
+}
+
+BatchEditPage::~BatchEditPage()
+{
+    stopPipeline();
+}
+
+void BatchEditPage::setSettingsPage(SettingsPage *settings)
+{
+    settingsPage = settings;
+}
+
+QWidget* BatchEditPage::setupTopBar()
+{
+    QHBoxLayout *topLayout = new QHBoxLayout;
+
+    btnImportLinks = new QPushButton(tr("导入链接"), this);
+    btnImportLinks->setFixedWidth(100);
+
+    comboCommand = new QComboBox(this);
+    comboCommand->addItems({tr("指令1"), tr("指令2"), tr("指令3")});
+    comboCommand->setFixedWidth(120);
+
+    comboTitleCommand = new QComboBox(this);
+    comboTitleCommand->addItems({tr("标题指令A"), tr("标题指令B")});
+    comboTitleCommand->setFixedWidth(120);
+
+    checkWashTitle = new QCheckBox(tr("洗标题"), this);
+    checkNoWashTitle = new QCheckBox(tr("不洗标题"), this);
+    checkWashTitle->setChecked(true);
+
+    btnOutputPath = new QPushButton(tr("输出路径"), this);
+    btnOutputPath->setFixedWidth(120);
+    outputPathLabel = new QLabel(this);
+
+    btnPause = new QPushButton(tr("暂停"), this);
+    btnPause->setFixedWidth(80);
+
+    btnStart = new QPushButton(tr("启动"), this);
+    btnStart->setFixedWidth(80);
+
+    topLayout->addWidget(btnImportLinks);
+    topLayout->addSpacing(10);
+    topLayout->addWidget(new QLabel(tr("指令:")));
+    topLayout->addWidget(comboCommand);
+    topLayout->addSpacing(10);
+    topLayout->addWidget(new QLabel(tr("标题指令:")));
+    topLayout->addWidget(comboTitleCommand);
+    topLayout->addWidget(checkWashTitle);
+    topLayout->addWidget(checkNoWashTitle);
+    topLayout->addSpacing(10);
+    topLayout->addWidget(btnOutputPath);
+    topLayout->addWidget(outputPathLabel);
+    topLayout->addSpacing(10);
+    topLayout->addWidget(btnPause);
+    topLayout->addWidget(btnStart);
+    topLayout->addStretch();
+
+    QWidget *topBar = new QWidget(this);
+    topBar->setLayout(topLayout);
+
+    connect(btnImportLinks, &QPushButton::clicked, this, &BatchEditPage::onImportLinks);
+    connect(btnOutputPath, &QPushButton::clicked, this, &BatchEditPage::onSelectOutputPath);
+    connect(btnStart, &QPushButton::clicked, this, &BatchEditPage::onStart);
+    connect(btnPause, &QPushButton::clicked, this, &BatchEditPage::onPause);
+    connect(checkWashTitle, &QCheckBox::toggled, this, &BatchEditPage::onWashTitleChanged);
+    connect(checkNoWashTitle, &QCheckBox::toggled, this, &BatchEditPage::onNoWashTitleChanged);
+
+    return topBar;
+}
+
+void BatchEditPage::setupTable()
+{
+    table = new QTableWidget(0, 6, this);
+    table->setHorizontalHeaderLabels({"ID", "原文链接", "原文标题", "原文作者", "状态", "备注"});
+    table->verticalHeader()->setVisible(false);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+
+    table->setColumnWidth(0, 70); // ID
+    table->setColumnWidth(1, 600); // 链接
+    table->setColumnWidth(2, 800); // 标题
+    table->setColumnWidth(3, 200); // 作者
+    table->setColumnWidth(4, 180); // 状态
+    table->setColumnWidth(5, 360); // 备注
+    table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    table->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
+}
+
+void BatchEditPage::onImportLinks()
+{
+    QString fileName = QFileDialog::getOpenFileName(
+        this, tr("选择链接文件"), QDir::homePath(), tr("Excel文件 (*.xlsx)")
+        );
+    if (fileName.isEmpty()) return;
+
+    // 读取Excel并缓存
+    QXlsx::Document xlsx(fileName);
+
+    QMap<QString, int> colMap;
+    int firstRow = 1;
+    int colCount = 1;
+    while (true) {
+        QString colName = xlsx.read(firstRow, colCount).toString().trimmed();
+        if (colName.isEmpty()) break;
+        colMap[colName] = colCount;
+        ++colCount;
+    }
+    int idxTitle = colMap.value("标题", -1);
+    int idxAuthor = colMap.value("作者", -1);
+    int idxLink = colMap.value("链接", -1);
+
+    if (idxTitle == -1 || idxAuthor == -1 || idxLink == -1) {
+        QMessageBox::warning(this, tr("表头错误"), tr("表头必须包含“标题”“作者”“链接”三列！"));
+        return;
+    }
+
+    table->clearContents();
+    table->setRowCount(0);
+    allTasks.clear();
+
+    int row = 2;
+    int id = 1;
+    while (true) {
+        QString title = xlsx.read(row, idxTitle).toString().trimmed();
+        QString author = xlsx.read(row, idxAuthor).toString().trimmed();
+        QString link = xlsx.read(row, idxLink).toString().trimmed();
+        if (title.isEmpty() && author.isEmpty() && link.isEmpty())
+            break;
+
+        int newRow = table->rowCount();
+        table->insertRow(newRow);
+        table->setItem(newRow, 0, new QTableWidgetItem(QString::number(id)));
+        table->setItem(newRow, 1, new QTableWidgetItem(link));
+        table->setItem(newRow, 2, new QTableWidgetItem(title));
+        table->setItem(newRow, 3, new QTableWidgetItem(author));
+        table->setItem(newRow, 4, new QTableWidgetItem(""));
+        table->setItem(newRow, 5, new QTableWidgetItem(""));
+
+        TaskItem task;
+        task.row = newRow;
+        task.url = link;
+        task.title = title;
+        task.author = author;
+        allTasks.push_back(task);
+
+        ++row; ++id;
+    }
+
+    finishedCount = 0;
+    totalCount = allTasks.size();
+    emit progressChanged(finishedCount, totalCount);
+}
+
+void BatchEditPage::onSelectOutputPath()
+{
+    QString dir = QFileDialog::getExistingDirectory(
+        this, tr("选择输出路径"), QCoreApplication::applicationDirPath()
+        );
+    if (!dir.isEmpty()) {
+        outputPath = dir;
+        outputPathLabel->setText(dir);
+    }
+}
+
+void BatchEditPage::onWashTitleChanged(bool checked)
+{
+    if (checked) {
+        checkNoWashTitle->setChecked(false);
+        comboTitleCommand->setEnabled(true);
+    } else {
+        if (!checkNoWashTitle->isChecked())
+            checkNoWashTitle->setChecked(true);
+    }
+}
+
+void BatchEditPage::onNoWashTitleChanged(bool checked)
+{
+    if (checked) {
+        checkWashTitle->setChecked(false);
+        comboTitleCommand->setEnabled(false);
+    } else {
+        if (!checkWashTitle->isChecked())
+            checkWashTitle->setChecked(true);
+    }
+}
+
+void BatchEditPage::onStart()
+{
+    if (pipelineRunning) return;
+    if (allTasks.isEmpty()) {
+        QMessageBox::warning(this, tr("提示"), tr("请先导入任务！"));
+        return;
+    }
+    pipelineRunning = true;
+    btnStart->setEnabled(false);
+    btnPause->setEnabled(true);
+
+    // 从 settingsPage 读取线程数（如未设置则用默认）
+    int crawlerThreads = settingsPage ? settingsPage->getCrawlerThreadCount() : 3;
+    int aiThreads = settingsPage ? settingsPage->getAiThreadCount() : 2;
+    int wordThreads = settingsPage ? settingsPage->getWordThreadCount() : 2;
+    initThreadPools(crawlerThreads, aiThreads, wordThreads);
+    startPipeline();
+}
+
+void BatchEditPage::onPause()
+{
+    if (!pipelineRunning) return;
+    pipelineRunning = false;
+    btnStart->setEnabled(true);
+    btnPause->setEnabled(false);
+    stopPipeline();
+}
+
+void BatchEditPage::initThreadPools(int crawlerThreads, int aiThreads, int wordThreads)
+{
+    stopPipeline();
+    crawlerPool = std::make_unique<SimpleThreadPool>(crawlerThreads);
+    aiPool = std::make_unique<SimpleThreadPool>(aiThreads);
+    wordPool = std::make_unique<SimpleThreadPool>(wordThreads);
+    crawlerPool->start();
+    aiPool->start();
+    wordPool->start();
+}
+
+void BatchEditPage::stopPipeline()
+{
+    if (crawlerPool) crawlerPool->stop();
+    if (aiPool) aiPool->stop();
+    if (wordPool) wordPool->stop();
+    crawlerPool.reset();
+    aiPool.reset();
+    wordPool.reset();
+}
+
+void BatchEditPage::startPipeline()
+{
+    finishedCount = 0;
+    emit progressChanged(finishedCount, totalCount);
+
+    // 获取配置
+    const int wordCountFilter = settingsPage ? settingsPage->getWordCountFilter() : 300;
+    const int imageCountFilter = settingsPage ? settingsPage->getImageCountFilter() : 3;
+    QString proxyApiUrl = settingsPage ? settingsPage->getProxyApiUrl() : "";
+    QString authorFilter = settingsPage ? settingsPage->getAuthorFilter() : "";
+    QStringList filterList = authorFilter.split("|", Qt::SkipEmptyParts);
+    bool issave = false;
+
+    for (TaskItem& item : allTasks) {
+        // 判断是否在过滤名单
+        bool skip = false;
+        for (const QString& filter : filterList) {
+            if (item.author.trimmed() == filter.trimmed()) {
+                skip = true;
+                break;
+            }
+        }
+
+        if (skip) {
+            item.status = "× 失败";
+            item.remark = "作者不符合条件";
+            QMetaObject::invokeMethod(table, [row=item.row, status=item.status, remark=item.remark, this]() {
+                QTableWidgetItem* statusItem = table->item(row, 4);
+                if (!statusItem) {
+                    statusItem = new QTableWidgetItem;
+                    table->setItem(row, 4, statusItem);
+                }
+                statusItem->setText(status);
+                statusItem->setForeground(QBrush(Qt::red));
+                QTableWidgetItem* remarkItem = table->item(row, 5);
+                if (!remarkItem) {
+                    remarkItem = new QTableWidgetItem;
+                    table->setItem(row, 5, remarkItem);
+                }
+                remarkItem->setText(remark);
+                finishedCount++;
+                emit progressChanged(finishedCount, totalCount);
+            }, Qt::QueuedConnection);
+            continue; // 跳过流水线
+        }
+
+
+        // 正常进入流水线
+        crawlerPool->addTask([&, item]() mutable {
+            try {
+                item.status = "爬虫处理中";
+                item.remark = "";
+                QMetaObject::invokeMethod(table, [row=item.row, status=item.status, remark=item.remark, this]() {
+                    table->item(row, 4)->setText(status);
+                    table->item(row, 5)->setText(remark);
+                }, Qt::QueuedConnection);
+
+                // TODO: 爬虫逻辑
+                runPythonCrawler(item.url,proxyApiUrl,wordCountFilter,imageCountFilter,issave);
+
+
+                item.status = "爬虫完成";
+                item.remark = "已抓取";
+            } catch (std::exception& e) {
+                item.status = "爬虫失败";
+                item.remark = e.what();
+                Logger::error("Crawler", QString("Row %1: %2").arg(item.row).arg(item.remark));
+            }
+            QMetaObject::invokeMethod(table, [row=item.row, status=item.status, remark=item.remark, this]() {
+                table->item(row, 4)->setText(status);
+                table->item(row, 5)->setText(remark);
+            }, Qt::QueuedConnection);
+
+            aiPool->addTask([&, item]() mutable {
+                try {
+                    item.status = "AI处理中";
+                    item.remark = "";
+                    QMetaObject::invokeMethod(table, [row=item.row, status=item.status, remark=item.remark, this]() {
+                        table->item(row, 4)->setText(status);
+                        table->item(row, 5)->setText(remark);
+                    }, Qt::QueuedConnection);
+
+                    // TODO: AI逻辑
+                    QThread::msleep(500);
+
+                    item.status = "AI完成";
+                    item.remark = "已推理";
+                } catch (std::exception& e) {
+                    item.status = "AI失败";
+                    item.remark = e.what();
+                    Logger::error("AI", QString("Row %1: %2").arg(item.row).arg(item.remark));
+                }
+                QMetaObject::invokeMethod(table, [row=item.row, status=item.status, remark=item.remark, this]() {
+                    table->item(row, 4)->setText(status);
+                    table->item(row, 5)->setText(remark);
+                }, Qt::QueuedConnection);
+
+                wordPool->addTask([&, item]() mutable {
+                    try {
+                        item.status = "Word处理中";
+                        item.remark = "";
+                        QMetaObject::invokeMethod(table, [row=item.row, status=item.status, remark=item.remark, this]() {
+                            table->item(row, 4)->setText(status);
+                            table->item(row, 5)->setText(remark);
+                        }, Qt::QueuedConnection);
+
+                        // TODO: Word逻辑
+                        QThread::msleep(500);
+
+                        item.status = "Word完成";
+                        item.remark = "已生成Word";
+                    } catch (std::exception& e) {
+                        item.status = "Word失败";
+                        item.remark = e.what();
+                        Logger::error("Word", QString("Row %1: %2").arg(item.row).arg(item.remark));
+                    }
+                    QMetaObject::invokeMethod(table, [row=item.row, status=item.status, remark=item.remark, this]() {
+                        table->item(row, 4)->setText(status);
+                        table->item(row, 5)->setText(remark);
+                        finishedCount++;
+                        emit progressChanged(finishedCount, totalCount);
+                    }, Qt::QueuedConnection);
+                });
+            });
+        });
+    }
+}
+

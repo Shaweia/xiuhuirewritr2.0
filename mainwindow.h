@@ -1,8 +1,12 @@
-#ifndef MAINWINDOW_H
-#define MAINWINDOW_H
+#pragma once
 
 #include <QMainWindow>
-#include <QIcon>
+#include <QTabWidget>
+#include <QProgressBar>
+
+class BatchEditPage;
+class SettingsPage;
+class LogPage;
 
 class MainWindow : public QMainWindow
 {
@@ -11,6 +15,15 @@ class MainWindow : public QMainWindow
 public:
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow();
-};
 
-#endif // MAINWINDOW_H
+private slots:
+    void onBatchProgressChanged(int current, int total);
+
+private:
+    QTabWidget *tabWidget;
+    BatchEditPage *batchEditPage;
+    SettingsPage *settingsPage;
+    LogPage *logPage;
+
+    QProgressBar *progressBar;
+};

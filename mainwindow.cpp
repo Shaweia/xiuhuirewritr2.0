@@ -1,32 +1,57 @@
-#include "mainwindow.h"
-#include <QLabel>
+#include "MainWindow.h"
+#include "BatchEditPage.h"
+#include "SettingsPage.h"
+#include "LogPage.h"
+#include "Logger.h"
+#include <QVBoxLayout>
+#include <QStatusBar>
+#include <QIcon>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
 {
-
     setWindowTitle(tr("绣虎AI"));
-
-    // 设置图标
-    if (QIcon(":/resources/icons/xiuhu.ico").isNull()) {
-        qDebug() << "Error: Icon path is invalid!";
-    } else {
-        setWindowIcon(QIcon(":/resources/icons/xiuhu.ico"));
-    }
-
-    // 设置默认大小（建议尺寸）
+    setWindowIcon(QIcon(":/resources/icons/xiuhu.ico"));
     resize(1280, 800);
+    setMinimumSize(800, 600);
 
-    // 允许窗口缩放（关键设置）
-    setMinimumSize(800, 600);  // 设置最小尺寸限制
-    setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX); // 取消最大尺寸限制
+    tabWidget = new QTabWidget(this);
 
-    // 启用最大化按钮（默认已启用，无需额外设置）
-    // Qt::WindowMaximizeButtonHint 是默认包含的
+    batchEditPage = new BatchEditPage(this);
+    settingsPage = new SettingsPage(this);
+    logPage = new LogPage;
+    batchEditPage->setSettingsPage(settingsPage);
 
-    QLabel *welcomeLabel = new QLabel(tr("欢迎进入主程序"), this);
-    welcomeLabel->setAlignment(Qt::AlignCenter);
-    setCentralWidget(welcomeLabel);
+    tabWidget->addTab(batchEditPage, tr("批量改写"));
+    tabWidget->addTab(settingsPage, tr("设置"));
+    tabWidget->addTab(logPage, tr("运行日志"));
+    // connect(&Logger::instance(), &Logger::newLogLine, logPage, &LogPage::appendLog);
+
+    setCentralWidget(tabWidget);
+
+    // 状态栏与进度条
+    setStatusBar(new QStatusBar(this));
+    progressBar = new QProgressBar();
+    statusBar()->addPermanentWidget(progressBar);
+    progressBar->setRange(0, 100);
+    progressBar->setValue(0);
+    progressBar->setTextVisible(true);
+
+    // 连接进度信号
+    connect(batchEditPage, &BatchEditPage::progressChanged, this, &MainWindow::onBatchProgressChanged);
 }
 
 MainWindow::~MainWindow() {}
+
+void MainWindow::onBatchProgressChanged(int current, int total)
+{
+    if (total == 0) {
+        progressBar->setRange(0, 100);
+        progressBar->setValue(0);
+        progressBar->setFormat("");
+    } else {
+        progressBar->setRange(0, total);
+        progressBar->setValue(current);
+        progressBar->setFormat(QString("%1/%2").arg(current).arg(total));
+    }
+}
