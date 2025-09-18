@@ -26,6 +26,9 @@ BatchEditPage::BatchEditPage(QWidget *parent)
 
     btnPause->setEnabled(false);
     btnStart->setEnabled(true);
+
+    globalManager = new QNetworkAccessManager(this); // 全局manager
+    connect(this, &BatchEditPage::requestOpenAI, this, &BatchEditPage::onRequestOpenAI);
 }
 
 BatchEditPage::~BatchEditPage()
@@ -179,6 +182,104 @@ void BatchEditPage::onImportLinks()
     emit progressChanged(finishedCount, totalCount);
 }
 
+void BatchEditPage::onRequestOpenAI(int row, QString prompt, QString content, QString titlePrompt, bool washTitle)
+{
+    QString apiKey = settingsPage ? settingsPage->getAiApiUrl() : "";
+    QString apiUrl = "https://api.openai.com/v1/chat/completions";
+    QString model = settingsPage ? settingsPage->getAiModelName() : "gpt-3.5-turbo";
+
+    // 正文处理
+    QJsonObject msgObj;
+    msgObj["role"] = "user";
+    msgObj["content"] = prompt + " " + content;
+    QJsonArray messages;
+    messages.append(msgObj);
+    QJsonObject reqObj;
+    reqObj["model"] = model;
+    reqObj["messages"] = messages;
+    reqObj["stream"] = false;
+
+    QUrl url(apiUrl);
+    QNetworkRequest request(url);
+
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    request.setRawHeader("Authorization", QString("Bearer %1").arg(apiKey).toUtf8());
+
+    QByteArray body = QJsonDocument(reqObj).toJson();
+
+    QNetworkReply* reply = globalManager->post(request, body);
+    connect(reply, &QNetworkReply::finished, this, [=]() {
+        QString newContent;
+        QString status = "AI完成";
+        QString remark = "已推理";
+        if (reply->error() == QNetworkReply::NoError) {
+            QByteArray respData = reply->readAll();
+            QJsonParseError err;
+            QJsonDocument respDoc = QJsonDocument::fromJson(respData, &err);
+            if (err.error == QJsonParseError::NoError) {
+                auto obj = respDoc.object();
+                if (obj.contains("choices")) {
+                    auto choices = obj["choices"].toArray();
+                    if (!choices.isEmpty()) {
+                        auto msg = choices[0].toObject()["message"].toObject();
+                        newContent = msg["content"].toString().trimmed();
+                    }
+                }
+            }
+        } else {
+            status = "AI失败";
+            remark = reply->errorString();
+        }
+        reply->deleteLater();
+
+        // 洗标题（如需）
+        QString newTitle;
+        if (washTitle && !titlePrompt.isEmpty() && !newContent.isEmpty()) {
+            QJsonObject msgObj2;
+            msgObj2["role"] = "user";
+            msgObj2["content"] = newContent + " " + titlePrompt;
+            QJsonArray messages2;
+            messages2.append(msgObj2);
+            QJsonObject reqObj2;
+            reqObj2["model"] = model;
+            reqObj2["messages"] = messages2;
+            reqObj2["stream"] = false;
+
+            QByteArray body2 = QJsonDocument(reqObj2).toJson();
+            QNetworkReply* reply2 = globalManager->post(request, body2);
+            QEventLoop loop2;
+            connect(reply2, &QNetworkReply::finished, &loop2, &QEventLoop::quit);
+            loop2.exec();
+
+            if (reply2->error() == QNetworkReply::NoError) {
+                QByteArray respData2 = reply2->readAll();
+                QJsonParseError err2;
+                QJsonDocument respDoc2 = QJsonDocument::fromJson(respData2, &err2);
+                if (err2.error == QJsonParseError::NoError) {
+                    auto obj2 = respDoc2.object();
+                    if (obj2.contains("choices")) {
+                        auto choices2 = obj2["choices"].toArray();
+                        if (!choices2.isEmpty()) {
+                            auto msg2 = choices2[0].toObject()["message"].toObject();
+                            newTitle = msg2["content"].toString().trimmed();
+                        }
+                    }
+                }
+            }
+            reply2->deleteLater();
+        }
+
+        // 更新表格
+        QMetaObject::invokeMethod(table, [row, status, remark, newContent, newTitle, this]() {
+            table->item(row, 4)->setText(status);
+            table->item(row, 5)->setText(remark);
+            if (!newContent.isEmpty()) table->item(row, 2)->setText(newContent);
+            if (!newTitle.isEmpty()) table->item(row, 2)->setText(newTitle); // 或其它列
+        }, Qt::QueuedConnection);
+    });
+}
+
+
 void BatchEditPage::onSelectOutputPath()
 {
     QString dir = QFileDialog::getExistingDirectory(
@@ -310,7 +411,7 @@ void BatchEditPage::startPipeline()
 
         // 正常进入流水线
         crawlerPool->addTask([&, item]() mutable {
-            try {
+
                 item.status = "爬虫处理中";
                 item.remark = "";
                 QMetaObject::invokeMethod(table, [row=item.row, status=item.status, remark=item.remark, this]() {
@@ -319,20 +420,18 @@ void BatchEditPage::startPipeline()
                 }, Qt::QueuedConnection);
 
                 // TODO: 爬虫逻辑
-                runPythonCrawler(item.url,proxyApiUrl,wordCountFilter,imageCountFilter,issave);
+                bool crawlerok = runPythonCrawler(item,proxyApiUrl,wordCountFilter,imageCountFilter,issave);
 
+                QMetaObject::invokeMethod(table, [row=item.row, status=item.status, remark=item.remark, this]() {
+                    table->item(row, 4)->setText(status);
+                    table->item(row, 5)->setText(remark);
+                }, Qt::QueuedConnection);
 
-                item.status = "爬虫完成";
-                item.remark = "已抓取";
-            } catch (std::exception& e) {
-                item.status = "爬虫失败";
-                item.remark = e.what();
-                Logger::error("Crawler", QString("Row %1: %2").arg(item.row).arg(item.remark));
-            }
-            QMetaObject::invokeMethod(table, [row=item.row, status=item.status, remark=item.remark, this]() {
-                table->item(row, 4)->setText(status);
-                table->item(row, 5)->setText(remark);
-            }, Qt::QueuedConnection);
+                if (!crawlerok) {
+                    // 失败则不进入AI/Word流水线
+                    return;
+                }
+            });
 
             aiPool->addTask([&, item]() mutable {
                 try {
@@ -343,11 +442,14 @@ void BatchEditPage::startPipeline()
                         table->item(row, 5)->setText(remark);
                     }, Qt::QueuedConnection);
 
-                    // TODO: AI逻辑
-                    QThread::msleep(500);
+                    // 配置参数
+                    QString prompt = comboCommand->currentText();
+                    bool washTitle = checkWashTitle->isChecked();
+                    QString titlePrompt = comboTitleCommand->currentText();
 
-                    item.status = "AI完成";
-                    item.remark = "已推理";
+                    // 发信号给主线程，由主线程发起网络请求
+                    emit requestOpenAI(item.row, prompt, item.content, titlePrompt, washTitle);
+
                 } catch (std::exception& e) {
                     item.status = "AI失败";
                     item.remark = e.what();

@@ -2,7 +2,11 @@
 #include <QCoreApplication>
 #include <QString>
 #include <QStringList>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
 #include <QDebug>
-#include "Logger.h" // 你的日志头文件
+#include "Logger.h"
+#include "TaskItem.h"
 
-void runPythonCrawler(const QString& url,const QString proxyApiUrl,const int wordCountFilter,const int imageCountFilter,const bool issave);
+bool runPythonCrawler(TaskItem& item,const QString proxyApiUrl,const int wordCountFilter,const int imageCountFilter,const bool issave);

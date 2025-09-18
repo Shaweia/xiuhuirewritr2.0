@@ -8,6 +8,12 @@
 #include <QLabel>
 #include <memory>
 #include <QVector>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QEventLoop>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
 #include "TaskItem.h"
 #include "SimpleThreadPool.h"
 
@@ -24,6 +30,8 @@ public:
 
 signals:
     void progressChanged(int current, int total);
+    // AI任务信号，线程池任务用emit发给主线程
+    void requestOpenAI(int row, QString prompt, QString content, QString titlePrompt, bool washTitle);
 
 private slots:
     void onImportLinks();
@@ -32,6 +40,9 @@ private slots:
     void onPause();
     void onWashTitleChanged(bool checked);
     void onNoWashTitleChanged(bool checked);
+
+    // AI请求槽函数（主线程发起请求，异步处理结果）
+    void onRequestOpenAI(int row, QString prompt, QString content, QString titlePrompt, bool washTitle);
 
 private:
     QWidget* setupTopBar();
@@ -68,4 +79,5 @@ private:
     int totalCount = 0;
 
     SettingsPage *settingsPage = nullptr;
+    QNetworkAccessManager* globalManager = nullptr;
 };
