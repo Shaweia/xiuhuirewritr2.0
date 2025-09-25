@@ -18,7 +18,7 @@ struct TaskItem {
     QStringList contents;           // 可选：多段内容（如原文、AI洗文、摘要等）
 
     QStringList images;             // 图片链接数组
-
+    bool needAI = true;             // 是否需要AI处理
     // 可扩展字段
     QMap<QString, QVariant> ext;    // 扩展字段（如AI结果、Word路径等）
 

@@ -8,6 +8,9 @@
 #include <QLabel>
 #include <memory>
 #include <QVector>
+#include <Mutex>
+#include <Queue>
+#include <QWaitCondition>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QEventLoop>
@@ -16,6 +19,7 @@
 #include <QJsonArray>
 #include "TaskItem.h"
 #include "SimpleThreadPool.h"
+#include "Logger.h"
 
 class SettingsPage;
 
@@ -50,9 +54,12 @@ private:
     void initThreadPools(int crawlerThreads, int aiThreads, int wordThreads);
     void startPipeline();
     void stopPipeline();
+    void launchCrawlerThreads(const QString& proxyApiUrl, int wordCountFilter, int imageCountFilter, bool issave);
+    void launchAIThreads();
+    void launchWordThreads();
+
     void runCrawlerTask(TaskItem& item);
     void updateTableRow(const TaskItem& item);
-    void appendLog(const QString& text);
 
     QTableWidget *table;
 
@@ -74,6 +81,18 @@ private:
     std::unique_ptr<SimpleThreadPool> aiPool;
     std::unique_ptr<SimpleThreadPool> wordPool;
 
+    // 队列和锁
+    QQueue<TaskItem> crawlerQueue;
+    QQueue<TaskItem> aiQueue;
+    QQueue<TaskItem> wordQueue;
+    QMutex crawlerLock;
+    QMutex aiLock;
+    QMutex wordLock;
+    QWaitCondition crawlerCond;
+    QWaitCondition aiCond;
+    QWaitCondition wordCond;
+
+    std::atomic<bool> isStopping = false;
     bool pipelineRunning = false;
     int finishedCount = 0;
     int totalCount = 0;

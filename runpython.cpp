@@ -36,14 +36,20 @@ bool runPythonCrawler(TaskItem& item,const QString proxyApiUrl,const int wordCou
     //5秒
     if (!process.waitForStarted(5000)) {
         Logger::error("Python", "Python启动失败");
+        process.kill(); // <-- 确保杀掉子进程
+        item.status = "爬虫失败";
+        item.remark = "Python启动失败";
         return false;
     }
     //120秒
     if (!process.waitForFinished(120000)) {
-        process.kill();
+        process.kill(); // <-- 超时必须kill
         Logger::error("Python", "Python执行超时");
+        item.status = "爬虫失败";
+        item.remark = "Python执行超时";
         return false;
     }
+
     if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
         Logger::error("Python", QString("Python进程异常退出，exitCode=%1，exitStatus=%2")
                                     .arg(process.exitCode()).arg(process.exitStatus()));
