@@ -28,6 +28,7 @@ BatchEditPage::BatchEditPage(QWidget *parent)
     btnStart->setEnabled(true);
 
     globalManager = new QNetworkAccessManager(this); // 全局manager
+    qRegisterMetaType<TaskItem*>("TaskItem*");
     connect(this, &BatchEditPage::requestOpenAI, this, &BatchEditPage::onRequestOpenAI);
 }
 
@@ -172,6 +173,7 @@ void BatchEditPage::onImportLinks()
         task.url = link;
         task.title = title;
         task.author = author;
+        task.needAI = true;
         allTasks.push_back(task);
 
         ++row; ++id;
@@ -181,8 +183,7 @@ void BatchEditPage::onImportLinks()
     totalCount = allTasks.size();
     emit progressChanged(finishedCount, totalCount);
 }
-
-void BatchEditPage::onRequestOpenAI(int row, QString prompt, QString content, QString titlePrompt, bool washTitle)
+void BatchEditPage::onRequestOpenAI(TaskItem* item, QString prompt, QString titlePrompt, bool washTitle)
 {
     QString apiKey = settingsPage ? settingsPage->getAiApiKey() : "";
     QString apiUrl = settingsPage ? settingsPage->getAiApiUrl() : "";
@@ -191,10 +192,11 @@ void BatchEditPage::onRequestOpenAI(int row, QString prompt, QString content, QS
     qDebug() << apiKey;
     qDebug() << apiUrl;
     qDebug() << model;
+
     // 正文处理
     QJsonObject msgObj;
     msgObj["role"] = "user";
-    msgObj["content"] = prompt + " " + content;
+    msgObj["content"] = prompt + " " + item->content;
     QJsonArray messages;
     messages.append(msgObj);
     QJsonObject reqObj;
@@ -210,13 +212,28 @@ void BatchEditPage::onRequestOpenAI(int row, QString prompt, QString content, QS
 
     QByteArray body = QJsonDocument(reqObj).toJson();
     qDebug() << body;
+
     QNetworkReply* reply = globalManager->post(request, body);
+
     connect(reply, &QNetworkReply::finished, this, [=]() {
+        qDebug() << "----- QNetworkReply Info -----";
+        qDebug() << "URL:" << reply->url();
+        qDebug() << "HTTP status:" << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        qDebug() << "Network error:" << reply->error();
+        qDebug() << "Error string:" << reply->errorString();
+
+        const QList<QByteArray> headerList = reply->rawHeaderList();
+        for (const QByteArray& header : headerList) {
+            qDebug() << header << ":" << reply->rawHeader(header);
+        }
+
         QString newContent;
         QString status = "AI完成";
         QString remark = "已推理";
         if (reply->error() == QNetworkReply::NoError) {
             QByteArray respData = reply->readAll();
+            qDebug() << "Raw response data:" << respData;
+            qDebug() << "Raw response as string:" << QString::fromUtf8(respData);
             QJsonParseError err;
             QJsonDocument respDoc = QJsonDocument::fromJson(respData, &err);
             if (err.error == QJsonParseError::NoError) {
@@ -232,10 +249,12 @@ void BatchEditPage::onRequestOpenAI(int row, QString prompt, QString content, QS
         } else {
             status = "AI失败";
             remark = reply->errorString();
+            qDebug() << "AI失败云雾返回的错误: " << remark;
         }
         reply->deleteLater();
         qDebug() << "云雾返回的内容: ";
         qDebug() << newContent;
+
         // 洗标题（如需）
         QString newTitle;
         if (washTitle && !titlePrompt.isEmpty() && !newContent.isEmpty()) {
@@ -273,12 +292,21 @@ void BatchEditPage::onRequestOpenAI(int row, QString prompt, QString content, QS
             reply2->deleteLater();
         }
 
+        // 更新TaskItem内容
+        if (!newContent.isEmpty()) item->content = newContent;
+        //if (!newTitle.isEmpty()) item->title = newTitle;
+
+
+        QMutexLocker locker(&wordLock);
+        wordQueue.enqueue(item);
+        wordCond.wakeOne();
+
         // 更新表格
-        QMetaObject::invokeMethod(table, [row, status, remark, newContent, newTitle, this]() {
-            table->item(row, 4)->setText(status);
-            table->item(row, 5)->setText(remark);
-            if (!newContent.isEmpty()) table->item(row, 2)->setText(newContent);
-            if (!newTitle.isEmpty()) table->item(row, 2)->setText(newTitle); // 或其它列
+        QMetaObject::invokeMethod(table, [item, status, remark, newContent, newTitle, this]() {
+            table->item(item->row, 4)->setText(status);
+            table->item(item->row, 5)->setText(remark);
+            if (!newContent.isEmpty()) table->item(item->row, 2)->setText(newContent);
+            if (!newTitle.isEmpty()) table->item(item->row, 2)->setText(newTitle); // 或其它列
         }, Qt::QueuedConnection);
     });
 }
@@ -364,7 +392,7 @@ void BatchEditPage::launchCrawlerThreads(const QString& proxyApiUrl, int wordCou
         crawlerPool->addTask([=]() {
             while (true) {
                 if (isStopping) break;
-                TaskItem item;
+                TaskItem* item = nullptr;
                 {
                     QMutexLocker locker(&crawlerLock);
                     while (crawlerQueue.isEmpty()) {
@@ -373,24 +401,25 @@ void BatchEditPage::launchCrawlerThreads(const QString& proxyApiUrl, int wordCou
                     item = crawlerQueue.dequeue();
                 }
                 if (isStopping) break;
-                item.status = "爬虫处理中";
-                item.remark = "";
-                QMetaObject::invokeMethod(table, [row=item.row, status=item.status, remark=item.remark, this]() {
+                item->status = "爬虫处理中";
+                item->remark = "";
+                QMetaObject::invokeMethod(table, [row=item->row, status=item->status, remark=item->remark, this]() {
                     table->item(row, 4)->setText(status);
                     table->item(row, 5)->setText(remark);
                 }, Qt::QueuedConnection);
-                Logger::info("DEBUG", QString("Row %1: 爬虫开始 %2").arg(item.row).arg(item.url));
+                Logger::info("DEBUG", QString("Row %1: 爬虫开始 %2").arg(item->row).arg(item->url));
 
-                bool crawlerok = runPythonCrawler(item, proxyApiUrl, wordCountFilter, imageCountFilter, issave);
+                bool crawlerok = runPythonCrawler(*item, proxyApiUrl, wordCountFilter, imageCountFilter, issave);
 
-                QMetaObject::invokeMethod(table, [row=item.row, status=item.status, remark=item.remark, this]() {
+                QMetaObject::invokeMethod(table, [row=item->row, status=item->status, remark=item->remark, this]() {
                     table->item(row, 4)->setText(status);
                     table->item(row, 5)->setText(remark);
                 }, Qt::QueuedConnection);
-                Logger::info("DEBUG", QString("Row %1: 爬虫结束").arg(item.row));
+                Logger::info("DEBUG", QString("Row %1: 爬虫结束").arg(item->row));
 
                 if (crawlerok) {
-                    if (item.needAI) {
+                    //if (item.needAI) {
+                    if (1) {
                         QMutexLocker locker(&aiLock);
                         aiQueue.enqueue(item);
                         aiCond.wakeOne();
@@ -416,7 +445,7 @@ void BatchEditPage::launchAIThreads()
         aiPool->addTask([=]() {
             while (true) {
                 if (isStopping) break;
-                TaskItem item;
+                TaskItem* item = nullptr;
                 {
                     QMutexLocker locker(&aiLock);
                     while (aiQueue.isEmpty()) {
@@ -425,29 +454,24 @@ void BatchEditPage::launchAIThreads()
                     item = aiQueue.dequeue();
                 }
                 if (isStopping) break;
-                item.status = "AI处理中";
-                item.remark = "";
-                QMetaObject::invokeMethod(table, [row=item.row, status=item.status, remark=item.remark, this]() {
+                item->status = "AI处理中";
+                item->remark = "";
+                QMetaObject::invokeMethod(table, [row=item->row, status=item->status, remark=item->remark, this]() {
                     table->item(row, 4)->setText(status);
                     table->item(row, 5)->setText(remark);
                 }, Qt::QueuedConnection);
-                Logger::info("DEBUG", QString("Row %1: AI开始").arg(item.row));
+                Logger::info("DEBUG", QString("Row %1: AI开始").arg(item->row));
 
                 // 配置参数
                 QString prompt = "请帮我总结上述文章为100汉字。";
                 bool washTitle = checkWashTitle->isChecked();
                 QString titlePrompt = comboTitleCommand->currentText();
 
+                qDebug() << "AI-------------1: ";
                 // 发信号给主线程，由主线程发起网络请求
-                emit requestOpenAI(item.row, prompt, item.content, titlePrompt, washTitle);
+                emit requestOpenAI(item, prompt, titlePrompt, washTitle);
 
-                // 这里如果需要等待AI回调填充item，可以用信号/槽或future/promise
-                // 这里只是模板，实际填充后再入队
-                QMutexLocker locker(&wordLock);
-                wordQueue.enqueue(item);
-                wordCond.wakeOne();
-
-                Logger::info("DEBUG", QString("Row %1: AI结束").arg(item.row));
+                Logger::info("DEBUG", QString("Row %1: AI结束").arg(item->row));
             }
         });
     }
@@ -460,7 +484,7 @@ void BatchEditPage::launchWordThreads()
         wordPool->addTask([=]() {
             while (true) {
                 if (isStopping) break;
-                TaskItem item;
+                TaskItem* item = nullptr;
                 {
                     QMutexLocker locker(&wordLock);
                     while (wordQueue.isEmpty()) {
@@ -469,26 +493,37 @@ void BatchEditPage::launchWordThreads()
                     item = wordQueue.dequeue();
                 }
                 if (isStopping) break;
-                item.status = "Word处理中";
-                item.remark = "";
-                QMetaObject::invokeMethod(table, [row=item.row, status=item.status, remark=item.remark, this]() {
+                item->status = "Word处理中";
+                item->remark = "";
+                QMetaObject::invokeMethod(table, [row=item->row, status=item->status, remark=item->remark, this]() {
                     table->item(row, 4)->setText(status);
                     table->item(row, 5)->setText(remark);
                 }, Qt::QueuedConnection);
-                Logger::info("DEBUG", QString("Row %1: Word生成开始").arg(item.row));
 
-                // TODO: Word逻辑
-                QThread::msleep(500);
+                Logger::info("DEBUG", QString("Row %1: Word生成内容 %2").arg(item->row).arg(item->content));
+                Logger::info("DEBUG", QString("Row %1: Word生成开始").arg(item->row));
 
-                item.status = "Word完成";
-                item.remark = "已生成Word";
-                QMetaObject::invokeMethod(table, [row=item.row, status=item.status, remark=item.remark, this]() {
+                QString outputPath = this->outputPath; // 你的输出路径变量
+                bool wordOk = runPythonWord(*item, outputPath);
+
+                if (wordOk) {
+                    item->status = "Word完成";
+                    item->remark = "已生成Word";
+                    Logger::info("DEBUG", QString("Row %1: Word生成成功").arg(item->row));
+                } else {
+                    item->status = "Word失败";
+                    // runPythonWord内部已设置item->remark为失败原因
+                    Logger::error("DEBUG", QString("Row %1: Word生成失败 %2").arg(item->row).arg(item->remark));
+                }
+
+                QMetaObject::invokeMethod(table, [row=item->row, status=item->status, remark=item->remark, this]() {
                     table->item(row, 4)->setText(status);
                     table->item(row, 5)->setText(remark);
                     finishedCount++;
                     emit progressChanged(finishedCount, totalCount);
                 }, Qt::QueuedConnection);
-                Logger::info("DEBUG", QString("Row %1: Word生成结束").arg(item.row));
+
+                Logger::info("DEBUG", QString("Row %1: Word生成结束").arg(item->row));
             }
         });
     }
@@ -555,7 +590,7 @@ void BatchEditPage::startPipeline()
             continue; // 跳过流水线
         }
         QMutexLocker locker(&crawlerLock);
-        crawlerQueue.enqueue(item);
+        crawlerQueue.enqueue(&item);
     }
     crawlerCond.wakeAll(); // 唤醒所有爬虫线程
 

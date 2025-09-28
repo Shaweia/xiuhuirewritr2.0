@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 #include "BatchEditPage.h"
 #include "SettingsPage.h"
+#include "commandManagePage.h"
 #include "LogPage.h"
 #include "Logger.h"
 #include <QVBoxLayout>
@@ -19,11 +20,13 @@ MainWindow::MainWindow(QWidget *parent)
 
     batchEditPage = new BatchEditPage(this);
     settingsPage = new SettingsPage(this);
+    commandManagePage = new CommandManagePage(this);
     logPage = new LogPage;
     batchEditPage->setSettingsPage(settingsPage);
 
     tabWidget->addTab(batchEditPage, tr("批量改写"));
-    tabWidget->addTab(settingsPage, tr("设置"));
+    tabWidget->addTab(commandManagePage, tr("指令管理"));
+    tabWidget->addTab(settingsPage, tr("基本设置"));
     tabWidget->addTab(logPage, tr("运行日志"));
     // connect(&Logger::instance(), &Logger::newLogLine, logPage, &LogPage::appendLog);
 

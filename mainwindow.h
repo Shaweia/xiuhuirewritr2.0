@@ -5,6 +5,7 @@
 #include <QProgressBar>
 
 class BatchEditPage;
+class CommandManagePage;
 class SettingsPage;
 class LogPage;
 
@@ -22,6 +23,7 @@ private slots:
 private:
     QTabWidget *tabWidget;
     BatchEditPage *batchEditPage;
+    CommandManagePage *commandManagePage;
     SettingsPage *settingsPage;
     LogPage *logPage;
 

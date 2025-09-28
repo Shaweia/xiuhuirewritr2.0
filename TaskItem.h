@@ -27,3 +27,6 @@ struct TaskItem {
     TaskItem(int r, const QString& u, const QString& t, const QString& a)
         : row(r), url(u), title(t), author(a) {}
 };
+
+Q_DECLARE_METATYPE(TaskItem)
+Q_DECLARE_METATYPE(TaskItem*)

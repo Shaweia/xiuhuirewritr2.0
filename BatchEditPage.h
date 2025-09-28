@@ -35,7 +35,7 @@ public:
 signals:
     void progressChanged(int current, int total);
     // AI任务信号，线程池任务用emit发给主线程
-    void requestOpenAI(int row, QString prompt, QString content, QString titlePrompt, bool washTitle);
+    void requestOpenAI(TaskItem* item, QString prompt, QString titlePrompt, bool washTitle);
 
 private slots:
     void onImportLinks();
@@ -46,7 +46,7 @@ private slots:
     void onNoWashTitleChanged(bool checked);
 
     // AI请求槽函数（主线程发起请求，异步处理结果）
-    void onRequestOpenAI(int row, QString prompt, QString content, QString titlePrompt, bool washTitle);
+    void onRequestOpenAI(TaskItem* item, QString prompt, QString titlePrompt, bool washTitle);
 
 private:
     QWidget* setupTopBar();
@@ -82,9 +82,9 @@ private:
     std::unique_ptr<SimpleThreadPool> wordPool;
 
     // 队列和锁
-    QQueue<TaskItem> crawlerQueue;
-    QQueue<TaskItem> aiQueue;
-    QQueue<TaskItem> wordQueue;
+    QQueue<TaskItem*> crawlerQueue;
+    QQueue<TaskItem*> aiQueue;
+    QQueue<TaskItem*> wordQueue;
     QMutex crawlerLock;
     QMutex aiLock;
     QMutex wordLock;
