@@ -42,6 +42,9 @@ MainWindow::MainWindow(QWidget *parent)
 
     // 连接进度信号
     connect(batchEditPage, &BatchEditPage::progressChanged, this, &MainWindow::onBatchProgressChanged);
+    connect(commandManagePage, &CommandManagePage::commandListChanged,
+            batchEditPage, &BatchEditPage::refreshCommandCombos);
+
 }
 
 MainWindow::~MainWindow() {}

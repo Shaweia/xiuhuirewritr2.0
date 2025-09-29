@@ -26,6 +26,9 @@ private slots:
     // void loadContentCommand(const QString &name);
     // void loadTitleCommand(const QString &name);
 
+signals:
+    void commandListChanged();
+
 private:
     QListWidget *contentListWidget;
     QListWidget *titleListWidget;

@@ -31,11 +31,13 @@ public:
     ~BatchEditPage();
 
     void setSettingsPage(SettingsPage *settings);
+    // 刷新指令下拉框
+    void refreshCommandCombos();
 
 signals:
     void progressChanged(int current, int total);
     // AI任务信号，线程池任务用emit发给主线程
-    void requestOpenAI(TaskItem* item, QString prompt, QString titlePrompt, bool washTitle);
+    void requestOpenAI(TaskItem* item, const QStringList& prompt, QString titlePrompt, bool washTitle);
 
 private slots:
     void onImportLinks();
@@ -46,7 +48,7 @@ private slots:
     void onNoWashTitleChanged(bool checked);
 
     // AI请求槽函数（主线程发起请求，异步处理结果）
-    void onRequestOpenAI(TaskItem* item, QString prompt, QString titlePrompt, bool washTitle);
+    void onRequestOpenAI(TaskItem* item, const QStringList& prompt, QString titlePrompt, bool washTitle);
 
 private:
     QWidget* setupTopBar();
@@ -93,6 +95,8 @@ private:
     QWaitCondition wordCond;
 
     std::atomic<bool> isStopping = false;
+    QStringList currentPrompts;
+    QString currentTitlePrompt;
     bool pipelineRunning = false;
     int finishedCount = 0;
     int totalCount = 0;

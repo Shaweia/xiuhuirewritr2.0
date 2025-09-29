@@ -136,6 +136,7 @@ CommandManagePage::CommandManagePage(QWidget *parent)
             if (hasContent) {
                 QMessageBox::information(this, tr("提示"), tr("新增成功！"));
                 loadCommandList();
+                emit commandListChanged();
             } else {
                 QDir(dirPath).removeRecursively();
                 QMessageBox::warning(this, tr("提示"), tr("内容不能为空！"));
@@ -167,6 +168,7 @@ CommandManagePage::CommandManagePage(QWidget *parent)
                 file.close();
                 QMessageBox::information(this, tr("提示"), tr("新增成功！"));
                 loadCommandList();
+                emit commandListChanged();
             } else {
                 QMessageBox::warning(this, tr("错误"), tr("保存失败！"));
             }
@@ -251,6 +253,7 @@ void CommandManagePage::onSaveCommand()
         if (hasContent) {
             QMessageBox::information(this, tr("提示"), tr("保存成功！"));
             loadCommandList();
+            emit commandListChanged();
             currentName = name;
         } else {
             QMessageBox::warning(this, tr("提示"), tr("内容不能为空！"));
@@ -268,6 +271,7 @@ void CommandManagePage::onSaveCommand()
             file.close();
             QMessageBox::information(this, tr("提示"), tr("保存成功！"));
             loadCommandList();
+            emit commandListChanged();
             currentName = name;
         } else {
             QMessageBox::warning(this, tr("错误"), tr("保存失败！"));
@@ -286,12 +290,14 @@ void CommandManagePage::onDeleteCommand()
         QDir dir(dirPath);
         dir.removeRecursively();
         loadCommandList();
+        emit commandListChanged();
         editName->clear();
         for (int i = 0; i < 4; ++i) editContent[i]->clear();
     } else {
         QString filePath = titleDir + "/" + name + ".txt";
         QFile::remove(filePath);
         loadCommandList();
+        emit commandListChanged();
         editName->clear();
         for (int i = 0; i < 4; ++i) editContent[i]->clear();
     }

@@ -12,6 +12,35 @@
 #include <QFile>
 #include <xlsxdocument.h>
 
+QStringList getContentCommandText(const QString& commandName)
+{
+    QString cmdDir = QCoreApplication::applicationDirPath() + "/commands/内容指令/" + commandName;
+    QStringList texts;
+    for (int i = 1; i <= 4; ++i) {
+        QString filePath = cmdDir + QString("/%1.txt").arg(i);
+        QFile file(filePath);
+        if (file.exists() && file.open(QIODevice::ReadOnly)) {
+            QString b64 = QString::fromUtf8(file.readAll());
+            QString text = QString::fromUtf8(QByteArray::fromBase64(b64.toUtf8()));
+            if (!text.trimmed().isEmpty())
+                texts << text;
+        }
+    }
+    return texts; // 返回每段prompt的QStringList
+}
+
+QString getTitleCommandText(const QString& commandName)
+{
+    QString filePath = QCoreApplication::applicationDirPath() + "/commands/标题指令/" + commandName + ".txt";
+    QFile file(filePath);
+    if (file.exists() && file.open(QIODevice::ReadOnly)) {
+        QString b64 = QString::fromUtf8(file.readAll());
+        return QString::fromUtf8(QByteArray::fromBase64(b64.toUtf8()));
+    }
+    return "";
+}
+
+
 BatchEditPage::BatchEditPage(QWidget *parent)
     : QWidget(parent)
 {
@@ -50,11 +79,9 @@ QWidget* BatchEditPage::setupTopBar()
     btnImportLinks->setFixedWidth(100);
 
     comboCommand = new QComboBox(this);
-    comboCommand->addItems({tr("指令1"), tr("指令2"), tr("指令3")});
     comboCommand->setFixedWidth(120);
 
     comboTitleCommand = new QComboBox(this);
-    comboTitleCommand->addItems({tr("标题指令A"), tr("标题指令B")});
     comboTitleCommand->setFixedWidth(120);
 
     checkWashTitle = new QCheckBox(tr("洗标题"), this);
@@ -98,8 +125,49 @@ QWidget* BatchEditPage::setupTopBar()
     connect(checkWashTitle, &QCheckBox::toggled, this, &BatchEditPage::onWashTitleChanged);
     connect(checkNoWashTitle, &QCheckBox::toggled, this, &BatchEditPage::onNoWashTitleChanged);
 
+    // 页面加载时立即刷新指令下拉框
+    refreshCommandCombos();
+
     return topBar;
 }
+
+
+void BatchEditPage::refreshCommandCombos()
+{
+    // 内容指令
+    comboCommand->clear();
+    QString contentDir = QCoreApplication::applicationDirPath() + "/commands/内容指令";
+    QDir cdir(contentDir);
+    QStringList contentFolders = cdir.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+
+    if (contentFolders.isEmpty()) {
+        comboCommand->addItem(tr("无内容指令"));
+        comboCommand->setEnabled(false);
+    } else {
+        comboCommand->addItems(contentFolders);
+        comboCommand->setEnabled(true);
+        comboCommand->setCurrentIndex(0);
+    }
+
+    // 标题指令
+    comboTitleCommand->clear();
+    QString titleDir = QCoreApplication::applicationDirPath() + "/commands/标题指令";
+    QDir tdir(titleDir);
+    QStringList titleFiles = tdir.entryList(QStringList() << "*.txt", QDir::Files);
+
+    if (titleFiles.isEmpty()) {
+        comboTitleCommand->addItem(tr("无标题指令"));
+        comboTitleCommand->setEnabled(false);
+    } else {
+        for (const QString &file : titleFiles) {
+            comboTitleCommand->addItem(file.left(file.length() - 4));
+        }
+        comboTitleCommand->setEnabled(true);
+        comboTitleCommand->setCurrentIndex(0);
+    }
+}
+
+
 
 void BatchEditPage::setupTable()
 {
@@ -183,57 +251,44 @@ void BatchEditPage::onImportLinks()
     totalCount = allTasks.size();
     emit progressChanged(finishedCount, totalCount);
 }
-void BatchEditPage::onRequestOpenAI(TaskItem* item, QString prompt, QString titlePrompt, bool washTitle)
+void BatchEditPage::onRequestOpenAI(TaskItem* item, const QStringList& prompts, QString titlePrompt, bool washTitle)
 {
     QString apiKey = settingsPage ? settingsPage->getAiApiKey() : "";
     QString apiUrl = settingsPage ? settingsPage->getAiApiUrl() : "";
     QString model = settingsPage ? settingsPage->getAiModelName() : "gpt-3.5-turbo";
-    qDebug() << "、、、、、、、、、、、、";
-    qDebug() << apiKey;
-    qDebug() << apiUrl;
-    qDebug() << model;
-
-    // 正文处理
-    QJsonObject msgObj;
-    msgObj["role"] = "user";
-    msgObj["content"] = prompt + " " + item->content;
-    QJsonArray messages;
-    messages.append(msgObj);
-    QJsonObject reqObj;
-    reqObj["model"] = model;
-    reqObj["messages"] = messages;
-    reqObj["stream"] = false;
 
     QUrl url(apiUrl);
     QNetworkRequest request(url);
-
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     request.setRawHeader("Authorization", QString("Bearer %1").arg(apiKey).toUtf8());
 
-    QByteArray body = QJsonDocument(reqObj).toJson();
-    qDebug() << body;
+    QString input = item->content;
+    QString status = "AI完成";
+    QString remark = "已推理";
+    QString newTitle;
 
-    QNetworkReply* reply = globalManager->post(request, body);
+    // 链式多轮推理
+    for (int i = 0; i < prompts.size(); ++i) {
+        QString currPrompt = prompts[i];
+        QJsonObject msgObj;
+        msgObj["role"] = "user";
+        msgObj["content"] = input + "\n" + currPrompt;
+        QJsonArray messages;
+        messages.append(msgObj);
+        QJsonObject reqObj;
+        reqObj["model"] = model;
+        reqObj["messages"] = messages;
+        reqObj["stream"] = false;
 
-    connect(reply, &QNetworkReply::finished, this, [=]() {
-        qDebug() << "----- QNetworkReply Info -----";
-        qDebug() << "URL:" << reply->url();
-        qDebug() << "HTTP status:" << reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        qDebug() << "Network error:" << reply->error();
-        qDebug() << "Error string:" << reply->errorString();
+        QByteArray body = QJsonDocument(reqObj).toJson();
+        QEventLoop loop;
+        QNetworkReply* reply = globalManager->post(request, body);
+        connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        loop.exec();
 
-        const QList<QByteArray> headerList = reply->rawHeaderList();
-        for (const QByteArray& header : headerList) {
-            qDebug() << header << ":" << reply->rawHeader(header);
-        }
-
-        QString newContent;
-        QString status = "AI完成";
-        QString remark = "已推理";
+        QString aiOutput;
         if (reply->error() == QNetworkReply::NoError) {
             QByteArray respData = reply->readAll();
-            qDebug() << "Raw response data:" << respData;
-            qDebug() << "Raw response as string:" << QString::fromUtf8(respData);
             QJsonParseError err;
             QJsonDocument respDoc = QJsonDocument::fromJson(respData, &err);
             if (err.error == QJsonParseError::NoError) {
@@ -242,7 +297,7 @@ void BatchEditPage::onRequestOpenAI(TaskItem* item, QString prompt, QString titl
                     auto choices = obj["choices"].toArray();
                     if (!choices.isEmpty()) {
                         auto msg = choices[0].toObject()["message"].toObject();
-                        newContent = msg["content"].toString().trimmed();
+                        aiOutput = msg["content"].toString().trimmed();
                     }
                 }
             }
@@ -250,66 +305,68 @@ void BatchEditPage::onRequestOpenAI(TaskItem* item, QString prompt, QString titl
             status = "AI失败";
             remark = reply->errorString();
             qDebug() << "AI失败云雾返回的错误: " << remark;
+            reply->deleteLater();
+            break; // 失败直接跳出
         }
         reply->deleteLater();
-        qDebug() << "云雾返回的内容: ";
-        qDebug() << newContent;
+        input = aiOutput; // 下一轮用本轮输出
+    }
 
-        // 洗标题（如需）
-        QString newTitle;
-        if (washTitle && !titlePrompt.isEmpty() && !newContent.isEmpty()) {
-            QJsonObject msgObj2;
-            msgObj2["role"] = "user";
-            msgObj2["content"] = newContent + " " + titlePrompt;
-            QJsonArray messages2;
-            messages2.append(msgObj2);
-            QJsonObject reqObj2;
-            reqObj2["model"] = model;
-            reqObj2["messages"] = messages2;
-            reqObj2["stream"] = false;
+    QString newContent = input;
 
-            QByteArray body2 = QJsonDocument(reqObj2).toJson();
-            QNetworkReply* reply2 = globalManager->post(request, body2);
-            QEventLoop loop2;
-            connect(reply2, &QNetworkReply::finished, &loop2, &QEventLoop::quit);
-            loop2.exec();
+    // 洗标题（如需）
+    if (washTitle && !titlePrompt.isEmpty() && !newContent.isEmpty()) {
+        QJsonObject msgObj2;
+        msgObj2["role"] = "user";
+        msgObj2["content"] = newContent + " " + titlePrompt;
+        QJsonArray messages2;
+        messages2.append(msgObj2);
+        QJsonObject reqObj2;
+        reqObj2["model"] = model;
+        reqObj2["messages"] = messages2;
+        reqObj2["stream"] = false;
 
-            if (reply2->error() == QNetworkReply::NoError) {
-                QByteArray respData2 = reply2->readAll();
-                QJsonParseError err2;
-                QJsonDocument respDoc2 = QJsonDocument::fromJson(respData2, &err2);
-                if (err2.error == QJsonParseError::NoError) {
-                    auto obj2 = respDoc2.object();
-                    if (obj2.contains("choices")) {
-                        auto choices2 = obj2["choices"].toArray();
-                        if (!choices2.isEmpty()) {
-                            auto msg2 = choices2[0].toObject()["message"].toObject();
-                            newTitle = msg2["content"].toString().trimmed();
-                        }
+        QByteArray body2 = QJsonDocument(reqObj2).toJson();
+        QEventLoop loop2;
+        QNetworkReply* reply2 = globalManager->post(request, body2);
+        connect(reply2, &QNetworkReply::finished, &loop2, &QEventLoop::quit);
+        loop2.exec();
+
+        if (reply2->error() == QNetworkReply::NoError) {
+            QByteArray respData2 = reply2->readAll();
+            QJsonParseError err2;
+            QJsonDocument respDoc2 = QJsonDocument::fromJson(respData2, &err2);
+            if (err2.error == QJsonParseError::NoError) {
+                auto obj2 = respDoc2.object();
+                if (obj2.contains("choices")) {
+                    auto choices2 = obj2["choices"].toArray();
+                    if (!choices2.isEmpty()) {
+                        auto msg2 = choices2[0].toObject()["message"].toObject();
+                        newTitle = msg2["content"].toString().trimmed();
                     }
                 }
             }
-            reply2->deleteLater();
         }
+        reply2->deleteLater();
+    }
 
-        // 更新TaskItem内容
-        if (!newContent.isEmpty()) item->content = newContent;
-        //if (!newTitle.isEmpty()) item->title = newTitle;
+    // 更新TaskItem内容
+    if (!newContent.isEmpty()) item->content = newContent;
+    if (!newTitle.isEmpty()) item->title = newTitle;
 
+    QMutexLocker locker(&wordLock);
+    wordQueue.enqueue(item);
+    wordCond.wakeOne();
 
-        QMutexLocker locker(&wordLock);
-        wordQueue.enqueue(item);
-        wordCond.wakeOne();
-
-        // 更新表格
-        QMetaObject::invokeMethod(table, [item, status, remark, newContent, newTitle, this]() {
-            table->item(item->row, 4)->setText(status);
-            table->item(item->row, 5)->setText(remark);
-            if (!newContent.isEmpty()) table->item(item->row, 2)->setText(newContent);
-            if (!newTitle.isEmpty()) table->item(item->row, 2)->setText(newTitle); // 或其它列
-        }, Qt::QueuedConnection);
-    });
+    // 更新表格
+    QMetaObject::invokeMethod(table, [item, status, remark, newContent, newTitle, this]() {
+        table->item(item->row, 4)->setText(status);
+        table->item(item->row, 5)->setText(remark);
+        if (!newContent.isEmpty()) table->item(item->row, 2)->setText(newContent);
+        if (!newTitle.isEmpty()) table->item(item->row, 2)->setText(newTitle); // 或其它列
+    }, Qt::QueuedConnection);
 }
+
 
 
 void BatchEditPage::onSelectOutputPath()
@@ -462,14 +519,11 @@ void BatchEditPage::launchAIThreads()
                 }, Qt::QueuedConnection);
                 Logger::info("DEBUG", QString("Row %1: AI开始").arg(item->row));
 
-                // 配置参数
-                QString prompt = "请帮我总结上述文章为100汉字。";
                 bool washTitle = checkWashTitle->isChecked();
-                QString titlePrompt = comboTitleCommand->currentText();
 
                 qDebug() << "AI-------------1: ";
                 // 发信号给主线程，由主线程发起网络请求
-                emit requestOpenAI(item, prompt, titlePrompt, washTitle);
+                emit requestOpenAI(item, currentPrompts, currentTitlePrompt, washTitle);
 
                 Logger::info("DEBUG", QString("Row %1: AI结束").arg(item->row));
             }
@@ -533,6 +587,17 @@ void BatchEditPage::startPipeline()
 {
     isStopping = false;
     finishedCount = 0;
+    // 每次启动前都重新读取最新指令
+    QString contentCommandName = comboCommand->currentText();
+    QString titleCommandName = comboTitleCommand->currentText();
+
+    currentPrompts = getContentCommandText(contentCommandName);
+    currentTitlePrompt = getTitleCommandText(titleCommandName);
+
+    if (currentPrompts.isEmpty() || currentTitlePrompt.isEmpty()) {
+        QMessageBox::warning(this, tr("提示"), tr("指令为空，请检查指令设置！"));
+        return;
+    }
     emit progressChanged(finishedCount, totalCount);
 
     // 清空队列
