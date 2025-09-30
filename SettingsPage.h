@@ -17,20 +17,23 @@ public:
     int getCrawlerThreadCount() const;
     int getAiThreadCount() const;
     int getWordThreadCount() const;
+    int getWordCountFilter() const;
+    int getImageCountFilter() const;
+    int getImageCropRatio() const;
+    bool getWashTitle() const;
+    bool isSettingsModified() const;
     QString getProxyApiUrl() const;
     QString getAiApiUrl() const;
     QString getAiModelName() const;
     QString getAiApiKey() const;
     QString getWordPath() const;
     QString getAuthorFilter() const;
-    int getWordCountFilter() const;
-    int getImageCountFilter() const;
-    bool getWashTitle() const;
     QString getPromptPosition() const;
+    QJsonObject getCurrentSettingsObject() const;
 
     void loadSettings(); // 可被外部调用刷新配置
 
-private slots:
+public slots:
     void onSaveConfig();
 
 private:
@@ -53,6 +56,7 @@ private:
     QLineEdit *editAuthorFilter;
     QLineEdit *editWordCountFilter;
     QLineEdit *editImageCountFilter;
+    QLineEdit *editImageCropRatio;
 
     // 洗标题
     QRadioButton *radioWashTitleYes;
@@ -68,4 +72,6 @@ private:
 
     // 缓存配置
     QJsonObject settings;
+    QJsonObject originalSettings; // 保存原始配置
+
 };

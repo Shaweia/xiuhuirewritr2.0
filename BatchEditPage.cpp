@@ -251,8 +251,10 @@ void BatchEditPage::onImportLinks()
     totalCount = allTasks.size();
     emit progressChanged(finishedCount, totalCount);
 }
+
 void BatchEditPage::onRequestOpenAI(TaskItem* item, const QStringList& prompts, QString titlePrompt, bool washTitle)
 {
+    qDebug() << "onRequestOpenAI1: " ;
     QString apiKey = settingsPage ? settingsPage->getAiApiKey() : "";
     QString apiUrl = settingsPage ? settingsPage->getAiApiUrl() : "";
     QString model = settingsPage ? settingsPage->getAiModelName() : "gpt-3.5-turbo";
@@ -269,6 +271,7 @@ void BatchEditPage::onRequestOpenAI(TaskItem* item, const QStringList& prompts, 
 
     // 链式多轮推理
     for (int i = 0; i < prompts.size(); ++i) {
+        qDebug() << "链式多轮推理 " ;
         QString currPrompt = prompts[i];
         QJsonObject msgObj;
         msgObj["role"] = "user";
@@ -313,7 +316,8 @@ void BatchEditPage::onRequestOpenAI(TaskItem* item, const QStringList& prompts, 
     }
 
     QString newContent = input;
-
+    qDebug() << "onRequestOpenAI2: " << input;
+    qDebug() << "onRequestOpenAI3: " ;
     // 洗标题（如需）
     if (washTitle && !titlePrompt.isEmpty() && !newContent.isEmpty()) {
         QJsonObject msgObj2;
@@ -594,7 +598,8 @@ void BatchEditPage::startPipeline()
     currentPrompts = getContentCommandText(contentCommandName);
     currentTitlePrompt = getTitleCommandText(titleCommandName);
 
-    if (currentPrompts.isEmpty() || currentTitlePrompt.isEmpty()) {
+    // if (currentPrompts.isEmpty() || currentTitlePrompt.isEmpty()) {
+    if (currentPrompts.isEmpty()) {
         QMessageBox::warning(this, tr("提示"), tr("指令为空，请检查指令设置！"));
         return;
     }

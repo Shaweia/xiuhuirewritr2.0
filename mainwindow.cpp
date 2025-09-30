@@ -6,6 +6,7 @@
 #include "Logger.h"
 #include <QVBoxLayout>
 #include <QStatusBar>
+#include <QMessageBox>
 #include <QIcon>
 
 MainWindow::MainWindow(QWidget *parent)
@@ -44,6 +45,29 @@ MainWindow::MainWindow(QWidget *parent)
     connect(batchEditPage, &BatchEditPage::progressChanged, this, &MainWindow::onBatchProgressChanged);
     connect(commandManagePage, &CommandManagePage::commandListChanged,
             batchEditPage, &BatchEditPage::refreshCommandCombos);
+    connect(tabWidget, &QTabWidget::currentChanged, this, [=](int index){
+        static int lastIndex = 0;
+        // 如果上一个页面是设置页
+        if (tabWidget->widget(lastIndex) == settingsPage) {
+            if (settingsPage->isSettingsModified()) {
+                int ret = QMessageBox::question(this, tr("配置已修改"),
+                                                tr("配置已修改，是否保存？"),
+                                                QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel,
+                                                QMessageBox::Yes);
+                if (ret == QMessageBox::Yes) {
+                    settingsPage->onSaveConfig();
+                } else if (ret == QMessageBox::Cancel) {
+                    // 取消切换，回到设置页
+                    tabWidget->setCurrentIndex(lastIndex);
+                    return;
+                } else {
+                    // 否，丢弃更改，重新加载原始配置
+                    settingsPage->loadSettings();
+                }
+            }
+        }
+        lastIndex = index;
+    });
 
 }
 
