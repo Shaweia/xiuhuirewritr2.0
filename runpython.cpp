@@ -94,7 +94,7 @@ bool runPythonCrawler(TaskItem& item,const QString proxyApiUrl,const int wordCou
 // 生成Word文档
 // 入参：TaskItem（已填充title/content/images）、输出路径
 // 返回：true成功，false失败。填充item.remark/status
-bool runPythonWord(TaskItem& item, const QString& outputDir) {
+bool runPythonWord(TaskItem& item, const QString proxyApiUrl,const double cropPercent, const QString& outputDir) {
     QString pythonPath = QCoreApplication::applicationDirPath() + "/python/python.exe";
     QString scriptPath = QCoreApplication::applicationDirPath() + "/script/word_processor.py";
     QStringList args;
@@ -132,6 +132,8 @@ bool runPythonWord(TaskItem& item, const QString& outputDir) {
     obj["title"] = item.title;
     obj["content"] = item.content;
     obj["images"] = QJsonArray::fromStringList(item.images);
+    obj["proxy_api"] = proxyApiUrl;
+    obj["crop_percent"] = cropPercent;
     obj["output_dir"] = outputDir;
     QByteArray inputJson = QJsonDocument(obj).toJson(QJsonDocument::Compact);
 

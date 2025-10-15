@@ -58,7 +58,7 @@ private:
     void stopPipeline();
     void launchCrawlerThreads(const QString& proxyApiUrl, int wordCountFilter, int imageCountFilter, bool issave);
     void launchAIThreads();
-    void launchWordThreads();
+    void launchWordThreads(const QString& proxyApiUrl, double cropPercent);
 
     void runCrawlerTask(TaskItem& item);
     void updateTableRow(const TaskItem& item);

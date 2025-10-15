@@ -19,7 +19,7 @@ public:
     int getWordThreadCount() const;
     int getWordCountFilter() const;
     int getImageCountFilter() const;
-    int getImageCropRatio() const;
+    double getImageCropRatio() const;
     bool getWashTitle() const;
     bool isSettingsModified() const;
     QString getProxyApiUrl() const;

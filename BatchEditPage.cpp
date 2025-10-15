@@ -313,11 +313,10 @@ void BatchEditPage::onRequestOpenAI(TaskItem* item, const QStringList& prompts, 
         }
         reply->deleteLater();
         input = aiOutput; // 下一轮用本轮输出
+        qDebug() << "onRequestOpenAI : " << i << "==" << input;
     }
 
     QString newContent = input;
-    qDebug() << "onRequestOpenAI2: " << input;
-    qDebug() << "onRequestOpenAI3: " ;
     // 洗标题（如需）
     if (washTitle && !titlePrompt.isEmpty() && !newContent.isEmpty()) {
         QJsonObject msgObj2;
@@ -535,7 +534,7 @@ void BatchEditPage::launchAIThreads()
     }
 }
 
-void BatchEditPage::launchWordThreads()
+void BatchEditPage::launchWordThreads(const QString& proxyApiUrl, double cropPercent)
 {
     int wordThreads = settingsPage ? settingsPage->getWordThreadCount() : 2;
     for (int i = 0; i < wordThreads; ++i) {
@@ -562,7 +561,7 @@ void BatchEditPage::launchWordThreads()
                 Logger::info("DEBUG", QString("Row %1: Word生成开始").arg(item->row));
 
                 QString outputPath = this->outputPath; // 你的输出路径变量
-                bool wordOk = runPythonWord(*item, outputPath);
+                bool wordOk = runPythonWord(*item, proxyApiUrl,cropPercent,outputPath);
 
                 if (wordOk) {
                     item->status = "Word完成";
@@ -624,6 +623,7 @@ void BatchEditPage::startPipeline()
     const int imageCountFilter = settingsPage ? settingsPage->getImageCountFilter() : 3;
     QString proxyApiUrl = settingsPage ? settingsPage->getProxyApiUrl() : "";
     QString authorFilter = settingsPage ? settingsPage->getAuthorFilter() : "";
+    const double  cropPercent = settingsPage ? settingsPage->getImageCropRatio() : 0.15;
     QStringList filterList = authorFilter.split("|", Qt::SkipEmptyParts);
     bool issave = false;
 
@@ -666,7 +666,7 @@ void BatchEditPage::startPipeline()
 
     launchCrawlerThreads(proxyApiUrl, wordCountFilter, imageCountFilter, issave);
     launchAIThreads();
-    launchWordThreads();
+    launchWordThreads(proxyApiUrl,cropPercent);
 }
 
 

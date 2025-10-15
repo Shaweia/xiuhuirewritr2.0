@@ -10,4 +10,4 @@
 #include "TaskItem.h"
 
 bool runPythonCrawler(TaskItem& item,const QString proxyApiUrl,const int wordCountFilter,const int imageCountFilter,const bool issave);
-bool runPythonWord(TaskItem& item, const QString& outputDir);
+bool runPythonWord(TaskItem& item, const QString proxyApiUrl,const double cropPercent, const QString& outputDir);

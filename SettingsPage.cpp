@@ -291,10 +291,14 @@ int SettingsPage::getImageCountFilter() const
 {
     return editImageCountFilter->text().toInt();
 }
-int SettingsPage::getImageCropRatio() const
+double SettingsPage::getImageCropRatio() const
 {
-    return editImageCropRatio->text().toInt();
+    bool ok = false;
+    double val = editImageCropRatio->text().toDouble(&ok);
+    if (!ok || val < 0) return 0.0; // 非法输入返回0
+    return val / 100.0;
 }
+
 bool SettingsPage::getWashTitle() const
 {
     return radioWashTitleYes->isChecked();
