@@ -37,7 +37,7 @@ public:
 signals:
     void progressChanged(int current, int total);
     // AI任务信号，线程池任务用emit发给主线程
-    void requestOpenAI(TaskItem* item, const QStringList& prompt, QString titlePrompt, bool washTitle);
+    void requestOpenAI(TaskItem* item, const QStringList& prompt, QString titlePrompt, bool washTitle, int washTitleMode);
 
 private slots:
     void onImportLinks();
@@ -46,9 +46,10 @@ private slots:
     void onPause();
     void onWashTitleChanged(bool checked);
     void onNoWashTitleChanged(bool checked);
+    void onWashTitleChanged(int index);
 
     // AI请求槽函数（主线程发起请求，异步处理结果）
-    void onRequestOpenAI(TaskItem* item, const QStringList& prompt, QString titlePrompt, bool washTitle);
+    void onRequestOpenAI(TaskItem* item, const QStringList& prompt, QString titlePrompt, bool washTitle, int washTitleMode);
 
 private:
     QWidget* setupTopBar();
@@ -60,6 +61,9 @@ private:
     void launchAIThreads();
     void launchWordThreads(const QString& proxyApiUrl, double cropPercent);
 
+    void loadWashTitleSettings();
+    void saveWashTitleSettings();
+    void updateWashTitleUi();
     void runCrawlerTask(TaskItem& item);
     void updateTableRow(const TaskItem& item);
 
@@ -68,6 +72,7 @@ private:
     // 顶部功能区
     QComboBox *comboCommand;
     QComboBox *comboTitleCommand;
+    QComboBox *comboWashTitle;
     QCheckBox *checkWashTitle;
     QCheckBox *checkNoWashTitle;
     QPushButton *btnImportLinks;

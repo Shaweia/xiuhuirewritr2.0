@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QCoreApplication>
 #include <QFile>
+#include <QSettings>
 #include <xlsxdocument.h>
 
 QStringList getContentCommandText(const QString& commandName)
@@ -84,11 +85,16 @@ QWidget* BatchEditPage::setupTopBar()
     comboTitleCommand = new QComboBox(this);
     comboTitleCommand->setFixedWidth(120);
 
-    checkWashTitle = new QCheckBox(tr("洗标题"), this);
-    checkNoWashTitle = new QCheckBox(tr("不洗标题"), this);
-    checkWashTitle->setChecked(true);
+    // 洗标题选项：下拉框
+    comboWashTitle = new QComboBox(this);
+    comboWashTitle->addItem(tr("依据原文"));
+    comboWashTitle->addItem(tr("依据原标题"));
+    comboWashTitle->setFixedWidth(120);
 
-    btnOutputPath = new QPushButton(tr("输出路径"), this);
+    // 不洗标题：勾选框
+    checkNoWashTitle = new QCheckBox(tr("不洗标题"), this);
+
+    btnOutputPath = new QPushButton(tr("打开输出路径"), this);
     btnOutputPath->setFixedWidth(120);
     outputPathLabel = new QLabel(this);
 
@@ -105,8 +111,12 @@ QWidget* BatchEditPage::setupTopBar()
     topLayout->addSpacing(10);
     topLayout->addWidget(new QLabel(tr("标题指令:")));
     topLayout->addWidget(comboTitleCommand);
-    topLayout->addWidget(checkWashTitle);
+    topLayout->addSpacing(10);
+
+    topLayout->addWidget(new QLabel(tr("洗标题:")));
+    topLayout->addWidget(comboWashTitle);
     topLayout->addWidget(checkNoWashTitle);
+
     topLayout->addSpacing(10);
     topLayout->addWidget(btnOutputPath);
     topLayout->addWidget(outputPathLabel);
@@ -122,13 +132,65 @@ QWidget* BatchEditPage::setupTopBar()
     connect(btnOutputPath, &QPushButton::clicked, this, &BatchEditPage::onSelectOutputPath);
     connect(btnStart, &QPushButton::clicked, this, &BatchEditPage::onStart);
     connect(btnPause, &QPushButton::clicked, this, &BatchEditPage::onPause);
-    connect(checkWashTitle, &QCheckBox::toggled, this, &BatchEditPage::onWashTitleChanged);
+    //connect(comboWashTitle, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &BatchEditPage::onWashTitleChanged);
     connect(checkNoWashTitle, &QCheckBox::toggled, this, &BatchEditPage::onNoWashTitleChanged);
 
     // 页面加载时立即刷新指令下拉框
     refreshCommandCombos();
 
+    // 加载上次选项
+    loadWashTitleSettings();
+
     return topBar;
+}
+
+// 保存/加载洗标题设置
+void BatchEditPage::loadWashTitleSettings()
+{
+    QSettings settings("YourCompany", "YourAppxiuhu");
+    int washIndex = settings.value("WashTitleIndex", 0).toInt();
+    bool noWashChecked = settings.value("NoWashTitleChecked", false).toBool();
+
+    comboWashTitle->setCurrentIndex(washIndex);
+    checkNoWashTitle->setChecked(noWashChecked);
+
+    // 设置控件状态
+    updateWashTitleUi();
+}
+
+void BatchEditPage::saveWashTitleSettings()
+{
+    QSettings settings("YourCompany", "YourAppxiuhu");
+    settings.setValue("WashTitleIndex", comboWashTitle->currentIndex());
+    settings.setValue("NoWashTitleChecked", checkNoWashTitle->isChecked());
+}
+
+// 控件状态联动
+void BatchEditPage::updateWashTitleUi()
+{
+    bool noWash = checkNoWashTitle->isChecked();
+    comboWashTitle->setEnabled(!noWash);
+    comboWashTitle->setCurrentIndex(noWash ? -1 : comboWashTitle->currentIndex());
+    comboTitleCommand->setEnabled(!noWash);
+    if (noWash) {
+        comboWashTitle->setCurrentIndex(-1); // 展示为空
+    } else {
+        if (comboWashTitle->currentIndex() == -1)
+            comboWashTitle->setCurrentIndex(0);
+    }
+}
+
+// 信号槽
+void BatchEditPage::onWashTitleChanged(int index)
+{
+    saveWashTitleSettings();
+    updateWashTitleUi();
+}
+
+void BatchEditPage::onNoWashTitleChanged(bool checked)
+{
+    saveWashTitleSettings();
+    updateWashTitleUi();
 }
 
 
@@ -252,7 +314,7 @@ void BatchEditPage::onImportLinks()
     emit progressChanged(finishedCount, totalCount);
 }
 
-void BatchEditPage::onRequestOpenAI(TaskItem* item, const QStringList& prompts, QString titlePrompt, bool washTitle)
+void BatchEditPage::onRequestOpenAI(TaskItem* item, const QStringList& prompts, QString titlePrompt, bool washTitle, int washTitleMode)
 {
     qDebug() << "onRequestOpenAI1: " ;
     QString apiKey = settingsPage ? settingsPage->getAiApiKey() : "";
@@ -317,11 +379,25 @@ void BatchEditPage::onRequestOpenAI(TaskItem* item, const QStringList& prompts, 
     }
 
     QString newContent = input;
+    QString promptSource;
+
     // 洗标题（如需）
     if (washTitle && !titlePrompt.isEmpty() && !newContent.isEmpty()) {
+        // 判断洗标题模式
+        if (washTitleMode == 0) {
+            // 依据原文洗
+            promptSource = newContent; // 原文内容
+        } else if (washTitleMode == 1) {
+            // 依据原标题洗
+            promptSource = newTitle; // 已经原标题
+        } else {
+            // 其它模式，默认用原文
+            promptSource = newContent;
+        }
+
         QJsonObject msgObj2;
         msgObj2["role"] = "user";
-        msgObj2["content"] = newContent + " " + titlePrompt;
+        msgObj2["content"] = promptSource + " " + titlePrompt;
         QJsonArray messages2;
         messages2.append(msgObj2);
         QJsonObject reqObj2;
@@ -365,8 +441,8 @@ void BatchEditPage::onRequestOpenAI(TaskItem* item, const QStringList& prompts, 
     QMetaObject::invokeMethod(table, [item, status, remark, newContent, newTitle, this]() {
         table->item(item->row, 4)->setText(status);
         table->item(item->row, 5)->setText(remark);
-        if (!newContent.isEmpty()) table->item(item->row, 2)->setText(newContent);
-        if (!newTitle.isEmpty()) table->item(item->row, 2)->setText(newTitle); // 或其它列
+        //if (!newContent.isEmpty()) table->item(item->row, 2)->setText(newContent);
+        //if (!newTitle.isEmpty()) table->item(item->row, 2)->setText(newTitle); // 或其它列
     }, Qt::QueuedConnection);
 }
 
@@ -394,16 +470,6 @@ void BatchEditPage::onWashTitleChanged(bool checked)
     }
 }
 
-void BatchEditPage::onNoWashTitleChanged(bool checked)
-{
-    if (checked) {
-        checkWashTitle->setChecked(false);
-        comboTitleCommand->setEnabled(false);
-    } else {
-        if (!checkWashTitle->isChecked())
-            checkWashTitle->setChecked(true);
-    }
-}
 
 void BatchEditPage::onStart()
 {
@@ -522,11 +588,15 @@ void BatchEditPage::launchAIThreads()
                 }, Qt::QueuedConnection);
                 Logger::info("DEBUG", QString("Row %1: AI开始").arg(item->row));
 
-                bool washTitle = checkWashTitle->isChecked();
+                // 获取洗标题参数
+                bool noWashTitle = checkNoWashTitle->isChecked();
+                int washTitleMode = comboWashTitle->currentIndex(); // 0=原文，1=原标题
 
-                qDebug() << "AI-------------1: ";
+                // 你可以把参数打日志
+                qDebug() << "AI线程参数: noWashTitle=" << noWashTitle << ", washTitleMode=" << washTitleMode;
+
                 // 发信号给主线程，由主线程发起网络请求
-                emit requestOpenAI(item, currentPrompts, currentTitlePrompt, washTitle);
+                emit requestOpenAI(item, currentPrompts, currentTitlePrompt, noWashTitle, washTitleMode);
 
                 Logger::info("DEBUG", QString("Row %1: AI结束").arg(item->row));
             }
