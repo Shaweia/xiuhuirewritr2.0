@@ -38,6 +38,21 @@ SettingsPage::SettingsPage(QWidget *parent)
     editAiApiUrl = new QLineEdit;
     editAiModelName = new QLineEdit;
     editAiApiKey = new QLineEdit;
+
+    // 代理IP选择（单选按钮分组）
+    QHBoxLayout *proxyIpLayout = new QHBoxLayout;
+    QLabel *proxyIpLabel = new QLabel(tr("IP类型:"));
+    radioLocalIp = new QRadioButton(tr("使用本地IP"));
+    radioProxyIp = new QRadioButton(tr("使用代理IP"));
+    groupProxyIp = new QButtonGroup(this);
+    groupProxyIp->addButton(radioLocalIp);
+    groupProxyIp->addButton(radioProxyIp);
+    proxyIpLayout->addWidget(proxyIpLabel);
+    proxyIpLayout->addWidget(radioLocalIp);
+    proxyIpLayout->addWidget(radioProxyIp);
+    proxyIpLayout->addStretch();
+
+    aiLayout->addRow(proxyIpLayout);
     aiLayout->addRow(tr("代理API地址"), editProxyApiUrl);
     aiLayout->addRow(tr("AI API地址"), editAiApiUrl);
     aiLayout->addRow(tr("AI模型名称"), editAiModelName);
@@ -131,6 +146,17 @@ SettingsPage::SettingsPage(QWidget *parent)
 
     setLayout(outerLayout);
 
+    // 默认选中本地IP
+    radioLocalIp->setChecked(true);
+    editProxyApiUrl->setEnabled(false);
+
+    connect(radioLocalIp, &QRadioButton::toggled, this, [=](bool checked){
+        editProxyApiUrl->setEnabled(!checked); // 选本地IP时不可填写
+    });
+    connect(radioProxyIp, &QRadioButton::toggled, this, [=](bool checked){
+        editProxyApiUrl->setEnabled(checked); // 选代理IP时可填写
+    });
+
     loadSettings();
 }
 
@@ -150,6 +176,7 @@ QJsonObject SettingsPage::getCurrentSettingsObject() const
     obj["wordCountFilter"] = editWordCountFilter->text().toInt();
     obj["imageCountFilter"] = editImageCountFilter->text().toInt();
     obj["imageCropRatio"] = editImageCropRatio->text().toInt();
+    obj["UseProxyIp"] = radioWashTitleYes->isChecked();
     obj["washTitle"] = radioWashTitleYes->isChecked();
     obj["promptPosition"] = radioPromptBefore->isChecked() ? "before" : "after";
     return obj;
@@ -199,6 +226,11 @@ void SettingsPage::loadSettings()
     radioPromptBefore->setChecked(promptPos == "before");
     radioPromptAfter->setChecked(promptPos == "after");
 
+
+    bool useProxyIp = settings.value("UseProxyIp").toBool();
+    radioProxyIp->setChecked(useProxyIp);
+    radioLocalIp->setChecked(!useProxyIp);
+    editProxyApiUrl->setEnabled(useProxyIp);
     // 保存原始配置
     originalSettings = getCurrentSettingsObject();
 }
@@ -259,10 +291,6 @@ int SettingsPage::getWordThreadCount() const
 {
     return editWordThreads->text().toInt();
 }
-QString SettingsPage::getProxyApiUrl() const
-{
-    return editProxyApiUrl->text();
-}
 QString SettingsPage::getAiApiUrl() const
 {
     return editAiApiUrl->text();
@@ -306,4 +334,12 @@ bool SettingsPage::getWashTitle() const
 QString SettingsPage::getPromptPosition() const
 {
     return radioPromptBefore->isChecked() ? "before" : "after";
+}
+bool SettingsPage::isUseProxyIp() const
+{
+    return radioProxyIp->isChecked();
+}
+QString SettingsPage::getProxyApiUrl() const
+{
+    return editProxyApiUrl->text().trimmed();
 }

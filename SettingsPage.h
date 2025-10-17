@@ -20,6 +20,7 @@ public:
     int getWordCountFilter() const;
     int getImageCountFilter() const;
     double getImageCropRatio() const;
+    bool isUseProxyIp() const;
     bool getWashTitle() const;
     bool isSettingsModified() const;
     QString getProxyApiUrl() const;
@@ -46,6 +47,9 @@ private:
     QLineEdit *editWordThreads;
 
     // AI配置
+    QRadioButton *radioLocalIp;
+    QRadioButton *radioProxyIp;
+    QButtonGroup *groupProxyIp;
     QLineEdit *editProxyApiUrl;
     QLineEdit *editAiApiUrl;
     QLineEdit *editAiModelName;
