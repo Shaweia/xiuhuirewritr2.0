@@ -2,7 +2,7 @@
 
 //爬虫
 //入参：原文链接，ip_api,字数，图片数， 是否存原文和图片
-bool runPythonCrawler(TaskItem& item,const QString proxyApiUrl,const int wordCountFilter,const int imageCountFilter,const bool issave) {
+bool runPythonCrawler(TaskItem& item,const QString proxyApiUrl,const int wordCountFilter,const int imageCountFilter,const bool isuseproxyip,const bool issave) {
     QString pythonPath = QCoreApplication::applicationDirPath() + "/python/python.exe";
     QString scriptPath = QCoreApplication::applicationDirPath() + "/script/playwrightcrawler_tt.py";
     QStringList args;
@@ -11,6 +11,7 @@ bool runPythonCrawler(TaskItem& item,const QString proxyApiUrl,const int wordCou
          << "--proxy_api" << proxyApiUrl
          << "--word_filter" << QString::number(wordCountFilter)
          << "--img_filter" << QString::number(imageCountFilter)
+         << "--is_useproxyip" << QString::number(isuseproxyip ? 1 : 0)
          << "--is_save" << QString::number(issave ? 1 : 0);
 
     QProcess process;
@@ -94,7 +95,7 @@ bool runPythonCrawler(TaskItem& item,const QString proxyApiUrl,const int wordCou
 // 生成Word文档
 // 入参：TaskItem（已填充title/content/images）、输出路径
 // 返回：true成功，false失败。填充item.remark/status
-bool runPythonWord(TaskItem& item, const QString proxyApiUrl,const double cropPercent, const QString& outputDir) {
+bool runPythonWord(TaskItem& item, const QString proxyApiUrl,const double cropPercent,const QString& outputDir, const bool isuseproxyip) {
     QString pythonPath = QCoreApplication::applicationDirPath() + "/python/python.exe";
     QString scriptPath = QCoreApplication::applicationDirPath() + "/script/word_processor.py";
     QStringList args;
@@ -135,6 +136,7 @@ bool runPythonWord(TaskItem& item, const QString proxyApiUrl,const double cropPe
     obj["proxy_api"] = proxyApiUrl;
     obj["crop_percent"] = cropPercent;
     obj["output_dir"] = outputDir;
+    obj["is_useproxyip"] = QString::number(isuseproxyip ? 1 : 0);
     QByteArray inputJson = QJsonDocument(obj).toJson(QJsonDocument::Compact);
 
     process.write(inputJson);

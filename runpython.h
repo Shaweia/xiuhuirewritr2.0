@@ -9,5 +9,5 @@
 #include "Logger.h"
 #include "TaskItem.h"
 
-bool runPythonCrawler(TaskItem& item,const QString proxyApiUrl,const int wordCountFilter,const int imageCountFilter,const bool issave);
-bool runPythonWord(TaskItem& item, const QString proxyApiUrl,const double cropPercent, const QString& outputDir);
+bool runPythonCrawler(TaskItem& item,const QString proxyApiUrl,const int wordCountFilter,const int imageCountFilter,const bool isuseproxyip,const bool issave);
+bool runPythonWord(TaskItem& item, const QString proxyApiUrl,const double cropPercent, const QString& outputDir, const bool isuseproxyip);

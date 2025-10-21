@@ -57,9 +57,9 @@ private:
     void initThreadPools(int crawlerThreads, int aiThreads, int wordThreads);
     void startPipeline();
     void stopPipeline();
-    void launchCrawlerThreads(const QString& proxyApiUrl, int wordCountFilter, int imageCountFilter, bool issave);
+    void launchCrawlerThreads(const QString& proxyApiUrl, int wordCountFilter, int imageCountFilter,bool isuseproxyip, bool issave);
     void launchAIThreads();
-    void launchWordThreads(const QString& proxyApiUrl, double cropPercent);
+    void launchWordThreads(const QString& proxyApiUrl, double cropPercent,bool isuseproxyip);
 
     void loadWashTitleSettings();
     void saveWashTitleSettings();

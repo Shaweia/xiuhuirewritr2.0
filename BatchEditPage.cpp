@@ -511,7 +511,7 @@ void BatchEditPage::initThreadPools(int crawlerThreads, int aiThreads, int wordT
 }
 
 
-void BatchEditPage::launchCrawlerThreads(const QString& proxyApiUrl, int wordCountFilter, int imageCountFilter, bool issave)
+void BatchEditPage::launchCrawlerThreads(const QString& proxyApiUrl, int wordCountFilter, int imageCountFilter,bool isuseproxyip ,bool issave)
 {
     int crawlerThreads = settingsPage ? settingsPage->getCrawlerThreadCount() : 3;
     for (int i = 0; i < crawlerThreads; ++i) {
@@ -535,7 +535,7 @@ void BatchEditPage::launchCrawlerThreads(const QString& proxyApiUrl, int wordCou
                 }, Qt::QueuedConnection);
                 Logger::info("DEBUG", QString("Row %1: 爬虫开始 %2").arg(item->row).arg(item->url));
 
-                bool crawlerok = runPythonCrawler(*item, proxyApiUrl, wordCountFilter, imageCountFilter, issave);
+                bool crawlerok = runPythonCrawler(*item, proxyApiUrl, wordCountFilter, imageCountFilter, isuseproxyip , issave);
 
                 QMetaObject::invokeMethod(table, [row=item->row, status=item->status, remark=item->remark, this]() {
                     table->item(row, 4)->setText(status);
@@ -604,7 +604,7 @@ void BatchEditPage::launchAIThreads()
     }
 }
 
-void BatchEditPage::launchWordThreads(const QString& proxyApiUrl, double cropPercent)
+void BatchEditPage::launchWordThreads(const QString& proxyApiUrl, double cropPercent,bool isuseproxyip)
 {
     int wordThreads = settingsPage ? settingsPage->getWordThreadCount() : 2;
     for (int i = 0; i < wordThreads; ++i) {
@@ -631,7 +631,7 @@ void BatchEditPage::launchWordThreads(const QString& proxyApiUrl, double cropPer
                 Logger::info("DEBUG", QString("Row %1: Word生成开始").arg(item->row));
 
                 QString outputPath = this->outputPath; // 你的输出路径变量
-                bool wordOk = runPythonWord(*item, proxyApiUrl,cropPercent,outputPath);
+                bool wordOk = runPythonWord(*item, proxyApiUrl,cropPercent,outputPath,isuseproxyip);
 
                 if (wordOk) {
                     item->status = "Word完成";
@@ -691,6 +691,11 @@ void BatchEditPage::startPipeline()
     // 获取配置
     const int wordCountFilter = settingsPage ? settingsPage->getWordCountFilter() : 300;
     const int imageCountFilter = settingsPage ? settingsPage->getImageCountFilter() : 3;
+    bool isuseproxyip = true;
+    if (settingsPage->isUseProxyIp()) {
+        // 使用代理
+        isuseproxyip = false;
+    }
     QString proxyApiUrl = settingsPage ? settingsPage->getProxyApiUrl() : "";
     QString authorFilter = settingsPage ? settingsPage->getAuthorFilter() : "";
     const double  cropPercent = settingsPage ? settingsPage->getImageCropRatio() : 0.15;
@@ -734,9 +739,9 @@ void BatchEditPage::startPipeline()
     }
     crawlerCond.wakeAll(); // 唤醒所有爬虫线程
 
-    launchCrawlerThreads(proxyApiUrl, wordCountFilter, imageCountFilter, issave);
+    launchCrawlerThreads(proxyApiUrl, wordCountFilter, imageCountFilter, isuseproxyip,issave);
     launchAIThreads();
-    launchWordThreads(proxyApiUrl,cropPercent);
+    launchWordThreads(proxyApiUrl,cropPercent,isuseproxyip);
 }
 
 
