@@ -691,10 +691,10 @@ void BatchEditPage::startPipeline()
     // 获取配置
     const int wordCountFilter = settingsPage ? settingsPage->getWordCountFilter() : 300;
     const int imageCountFilter = settingsPage ? settingsPage->getImageCountFilter() : 3;
-    bool isuseproxyip = true;
+    bool isuseproxyip = false;
     if (settingsPage->isUseProxyIp()) {
         // 使用代理
-        isuseproxyip = false;
+        isuseproxyip = true;
     }
     QString proxyApiUrl = settingsPage ? settingsPage->getProxyApiUrl() : "";
     QString authorFilter = settingsPage ? settingsPage->getAuthorFilter() : "";

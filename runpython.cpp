@@ -1,10 +1,23 @@
 #include "runpython.h"
 
+
+QString getScriptPathForUrl(const QString& url) {
+    if (url.contains("toutiao.com", Qt::CaseInsensitive)) {
+        return QCoreApplication::applicationDirPath() + "/script/playwrightcrawler_tt.py";
+    } else if (url.contains("163.com", Qt::CaseInsensitive)) {
+        return QCoreApplication::applicationDirPath() + "/script/playwrightcrawler_wy.py";
+    } else {
+        return QCoreApplication::applicationDirPath() + "/script/playwrightcrawler_tt.py";
+    }
+}
+
+
 //爬虫
 //入参：原文链接，ip_api,字数，图片数， 是否存原文和图片
 bool runPythonCrawler(TaskItem& item,const QString proxyApiUrl,const int wordCountFilter,const int imageCountFilter,const bool isuseproxyip,const bool issave) {
     QString pythonPath = QCoreApplication::applicationDirPath() + "/python/python.exe";
-    QString scriptPath = QCoreApplication::applicationDirPath() + "/script/playwrightcrawler_tt.py";
+    QString scriptPath = getScriptPathForUrl(item.url);
+
     QStringList args;
     args << scriptPath
          << "--url" << item.url

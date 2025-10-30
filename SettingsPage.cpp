@@ -176,7 +176,7 @@ QJsonObject SettingsPage::getCurrentSettingsObject() const
     obj["wordCountFilter"] = editWordCountFilter->text().toInt();
     obj["imageCountFilter"] = editImageCountFilter->text().toInt();
     obj["imageCropRatio"] = editImageCropRatio->text().toInt();
-    obj["UseProxyIp"] = radioWashTitleYes->isChecked();
+    obj["UseProxyIp"] = radioProxyIp->isChecked();
     obj["washTitle"] = radioWashTitleYes->isChecked();
     obj["promptPosition"] = radioPromptBefore->isChecked() ? "before" : "after";
     return obj;
@@ -227,10 +227,11 @@ void SettingsPage::loadSettings()
     radioPromptAfter->setChecked(promptPos == "after");
 
 
-    bool useProxyIp = settings.value("UseProxyIp").toBool();
+    bool useProxyIp = settings.contains("UseProxyIp") ? settings.value("UseProxyIp").toBool() : false;
     radioProxyIp->setChecked(useProxyIp);
     radioLocalIp->setChecked(!useProxyIp);
     editProxyApiUrl->setEnabled(useProxyIp);
+
     // 保存原始配置
     originalSettings = getCurrentSettingsObject();
 }
