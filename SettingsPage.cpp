@@ -16,6 +16,7 @@
 #include <QFrame>
 #include <QFont>
 #include <QCoreApplication>
+#include <QCheckBox>
 
 
 SettingsPage::SettingsPage(QWidget *parent)
@@ -72,6 +73,15 @@ SettingsPage::SettingsPage(QWidget *parent)
     editImageCountFilter = new QLineEdit;
     editImageCropRatio = new QLineEdit;
 
+    // 数据库配置
+    checkDbEnabled = new QCheckBox(tr("启用数据库存储"));
+    editDbHost = new QLineEdit;
+    editDbPort = new QLineEdit;
+    editDbDatabase = new QLineEdit;
+    editDbUsername = new QLineEdit;
+    editDbPassword = new QLineEdit;
+    editDbPassword->setEchoMode(QLineEdit::Password);
+
     // 洗标题
     QHBoxLayout *washTitleLayout = new QHBoxLayout;
     QLabel *washTitleLabel = new QLabel(tr("洗标题:"));
@@ -110,6 +120,18 @@ SettingsPage::SettingsPage(QWidget *parent)
     otherLayout->addRow(tr("裁剪图片比例(%)"), editImageCropRatio);
 
     rightLayout->addWidget(otherGroup);
+
+    // 数据库配置组
+    QGroupBox *dbGroup = new QGroupBox(tr("数据库设置"));
+    QFormLayout *dbLayout = new QFormLayout(dbGroup);
+    dbLayout->addRow(checkDbEnabled);
+    dbLayout->addRow(tr("主机地址"), editDbHost);
+    dbLayout->addRow(tr("端口"), editDbPort);
+    dbLayout->addRow(tr("数据库名"), editDbDatabase);
+    dbLayout->addRow(tr("用户名"), editDbUsername);
+    dbLayout->addRow(tr("密码"), editDbPassword);
+
+    rightLayout->addWidget(dbGroup);
     rightLayout->addStretch();
 
     // 分界线
@@ -157,6 +179,22 @@ SettingsPage::SettingsPage(QWidget *parent)
         editProxyApiUrl->setEnabled(checked); // 选代理IP时可填写
     });
 
+    // 数据库配置启用/禁用
+    connect(checkDbEnabled, &QCheckBox::toggled, this, [=](bool checked){
+        editDbHost->setEnabled(checked);
+        editDbPort->setEnabled(checked);
+        editDbDatabase->setEnabled(checked);
+        editDbUsername->setEnabled(checked);
+        editDbPassword->setEnabled(checked);
+    });
+    // 默认禁用数据库配置
+    checkDbEnabled->setChecked(false);
+    editDbHost->setEnabled(false);
+    editDbPort->setEnabled(false);
+    editDbDatabase->setEnabled(false);
+    editDbUsername->setEnabled(false);
+    editDbPassword->setEnabled(false);
+
     loadSettings();
 }
 
@@ -179,6 +217,15 @@ QJsonObject SettingsPage::getCurrentSettingsObject() const
     obj["UseProxyIp"] = radioProxyIp->isChecked();
     obj["washTitle"] = radioWashTitleYes->isChecked();
     obj["promptPosition"] = radioPromptBefore->isChecked() ? "before" : "after";
+    
+    // 数据库配置
+    obj["dbEnabled"] = checkDbEnabled->isChecked();
+    obj["dbHost"] = editDbHost->text();
+    obj["dbPort"] = editDbPort->text().toInt();
+    obj["dbDatabase"] = editDbDatabase->text();
+    obj["dbUsername"] = editDbUsername->text();
+    obj["dbPassword"] = editDbPassword->text();
+    
     return obj;
 }
 
@@ -231,6 +278,20 @@ void SettingsPage::loadSettings()
     radioProxyIp->setChecked(useProxyIp);
     radioLocalIp->setChecked(!useProxyIp);
     editProxyApiUrl->setEnabled(useProxyIp);
+
+    // 加载数据库配置
+    bool dbEnabled = settings.value("dbEnabled").toBool(false);
+    checkDbEnabled->setChecked(dbEnabled);
+    editDbHost->setText(settings.value("dbHost").toString("gz-cynosdbmysql-grp-e1vdrjf9.sql.tencentcdb.com"));
+    editDbPort->setText(QString::number(settings.value("dbPort").toInt(26434)));
+    editDbDatabase->setText(settings.value("dbDatabase").toString("article_db"));
+    editDbUsername->setText(settings.value("dbUsername").toString());
+    editDbPassword->setText(settings.value("dbPassword").toString());
+    editDbHost->setEnabled(dbEnabled);
+    editDbPort->setEnabled(dbEnabled);
+    editDbDatabase->setEnabled(dbEnabled);
+    editDbUsername->setEnabled(dbEnabled);
+    editDbPassword->setEnabled(dbEnabled);
 
     // 保存原始配置
     originalSettings = getCurrentSettingsObject();
@@ -343,4 +404,35 @@ bool SettingsPage::isUseProxyIp() const
 QString SettingsPage::getProxyApiUrl() const
 {
     return editProxyApiUrl->text().trimmed();
+}
+
+// 数据库配置getter
+QString SettingsPage::getDbHost() const
+{
+    return editDbHost->text().trimmed();
+}
+
+int SettingsPage::getDbPort() const
+{
+    return editDbPort->text().toInt();
+}
+
+QString SettingsPage::getDbDatabase() const
+{
+    return editDbDatabase->text().trimmed();
+}
+
+QString SettingsPage::getDbUsername() const
+{
+    return editDbUsername->text().trimmed();
+}
+
+QString SettingsPage::getDbPassword() const
+{
+    return editDbPassword->text();
+}
+
+bool SettingsPage::isDbEnabled() const
+{
+    return checkDbEnabled->isChecked();
 }

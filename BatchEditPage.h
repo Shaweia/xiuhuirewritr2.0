@@ -20,6 +20,7 @@
 #include "TaskItem.h"
 #include "SimpleThreadPool.h"
 #include "Logger.h"
+#include "DatabaseManager.h"
 
 class SettingsPage;
 
@@ -108,4 +109,8 @@ private:
 
     SettingsPage *settingsPage = nullptr;
     QNetworkAccessManager* globalManager = nullptr;
+    
+    // 数据库管理器
+    std::unique_ptr<DatabaseManager> dbManager;
+    bool initDatabase();
 };

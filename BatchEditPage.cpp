@@ -2,6 +2,7 @@
 #include "SettingsPage.h"
 #include "runpython.h"
 #include "Logger.h"
+#include "DatabaseManager.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFileDialog>
@@ -537,13 +538,27 @@ void BatchEditPage::launchCrawlerThreads(const QString& proxyApiUrl, int wordCou
 
                 bool crawlerok = runPythonCrawler(*item, proxyApiUrl, wordCountFilter, imageCountFilter, isuseproxyip , issave);
 
-                QMetaObject::invokeMethod(table, [row=item->row, status=item->status, remark=item->remark, this]() {
-                    table->item(row, 4)->setText(status);
-                    table->item(row, 5)->setText(remark);
-                }, Qt::QueuedConnection);
                 Logger::info("DEBUG", QString("Row %1: 爬虫结束").arg(item->row));
 
                 if (crawlerok) {
+                    // 保存到数据库（如果启用）
+                    if (settingsPage && settingsPage->isDbEnabled()) {
+                        if (!dbManager || !dbManager->isConnected()) {
+                            initDatabase();
+                        }
+                        if (dbManager && dbManager->isConnected()) {
+                            dbManager->saveArticle(
+                                item->url,
+                                item->title,
+                                item->author,
+                                item->content,
+                                item->images,
+                                "crawled",
+                                "已爬取"
+                            );
+                        }
+                    }
+                    
                     //if (item.needAI) {
                     if (1) {
                         QMutexLocker locker(&aiLock);
@@ -555,9 +570,28 @@ void BatchEditPage::launchCrawlerThreads(const QString& proxyApiUrl, int wordCou
                         wordCond.wakeOne();
                     }
                 } else {
-                    QMutexLocker locker(&wordLock);
-                    wordQueue.enqueue(item); // 失败也可直接进入word队列
-                    wordCond.wakeOne();
+                    // 爬取失败，直接标记为不符合条件，不入队列
+                    item->status = "× 失败";
+                    if (item->remark.isEmpty()) {
+                        item->remark = "不符合条件";
+                    }
+                    QMetaObject::invokeMethod(table, [row=item->row, status=item->status, remark=item->remark, this]() {
+                        QTableWidgetItem* statusItem = table->item(row, 4);
+                        if (!statusItem) {
+                            statusItem = new QTableWidgetItem;
+                            table->setItem(row, 4, statusItem);
+                        }
+                        statusItem->setText(status);
+                        statusItem->setForeground(QBrush(Qt::red));
+                        QTableWidgetItem* remarkItem = table->item(row, 5);
+                        if (!remarkItem) {
+                            remarkItem = new QTableWidgetItem;
+                            table->setItem(row, 5, remarkItem);
+                        }
+                        remarkItem->setText(remark);
+                        finishedCount++;
+                        emit progressChanged(finishedCount, totalCount);
+                    }, Qt::QueuedConnection);
                 }
             }
         });
@@ -739,9 +773,50 @@ void BatchEditPage::startPipeline()
     }
     crawlerCond.wakeAll(); // 唤醒所有爬虫线程
 
+    // 初始化数据库连接（如果启用）
+    if (settingsPage && settingsPage->isDbEnabled()) {
+        initDatabase();
+    }
+
     launchCrawlerThreads(proxyApiUrl, wordCountFilter, imageCountFilter, isuseproxyip,issave);
     launchAIThreads();
     launchWordThreads(proxyApiUrl,cropPercent,isuseproxyip);
+}
+
+bool BatchEditPage::initDatabase()
+{
+    if (!settingsPage || !settingsPage->isDbEnabled()) {
+        return false;
+    }
+
+    if (dbManager && dbManager->isConnected()) {
+        return true;
+    }
+
+    DatabaseManager::DbConfig config;
+    config.host = settingsPage->getDbHost();
+    config.port = settingsPage->getDbPort();
+    config.database = settingsPage->getDbDatabase();
+    config.username = settingsPage->getDbUsername();
+    config.password = settingsPage->getDbPassword();
+    config.charset = "utf8mb4";
+
+    if (config.host.isEmpty() || config.database.isEmpty() || config.username.isEmpty()) {
+        Logger::error("Database", "数据库配置不完整，无法连接");
+        return false;
+    }
+
+    if (!dbManager) {
+        dbManager = std::make_unique<DatabaseManager>(this);
+    }
+
+    if (dbManager->initialize(config)) {
+        Logger::info("Database", "数据库连接成功");
+        return true;
+    } else {
+        Logger::error("Database", QString("数据库连接失败: %1").arg(dbManager->lastError()));
+        return false;
+    }
 }
 
 

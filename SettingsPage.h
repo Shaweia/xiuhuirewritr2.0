@@ -5,6 +5,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QButtonGroup>
+#include <QCheckBox>
 #include <QJsonObject>
 
 class SettingsPage : public QWidget
@@ -31,6 +32,14 @@ public:
     QString getAuthorFilter() const;
     QString getPromptPosition() const;
     QJsonObject getCurrentSettingsObject() const;
+    
+    // 数据库配置
+    QString getDbHost() const;
+    int getDbPort() const;
+    QString getDbDatabase() const;
+    QString getDbUsername() const;
+    QString getDbPassword() const;
+    bool isDbEnabled() const;
 
     void loadSettings(); // 可被外部调用刷新配置
 
@@ -71,6 +80,14 @@ private:
     QRadioButton *radioPromptBefore;
     QRadioButton *radioPromptAfter;
     QButtonGroup *groupPromptPosition;
+
+    // 数据库配置
+    QCheckBox *checkDbEnabled;
+    QLineEdit *editDbHost;
+    QLineEdit *editDbPort;
+    QLineEdit *editDbDatabase;
+    QLineEdit *editDbUsername;
+    QLineEdit *editDbPassword;
 
     QPushButton *btnSave;
 
